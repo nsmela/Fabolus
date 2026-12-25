@@ -75,6 +75,7 @@ public partial class PartingScorecard
         if (chosen is not { } wall)
         {
             ContactSheet.Label = Label(definition, rebuilt: false);
+            _shell = ShellOf(definition, saved);
             return (saved, record);
         }
 
@@ -106,7 +107,22 @@ public partial class PartingScorecard
         about["rebuildMs"] = clock.ElapsedMilliseconds;
         about["againstSaved"] = AgainstSaved(saved.Mesh, built.Value);
         ContactSheet.Label = Label(resized, rebuilt: true);
+        _shell = ShellOf(resized, mould.Value);
         return (mould.Value, rebuiltRecord);
+    }
+
+    /// <summary>
+    /// The mould before the body and the channels were taken out of it, or null if it cannot be built:
+    /// the quality measures use it to tell a channel's wall from the outer wall, and do without if
+    /// they must.
+    /// </summary>
+    private IMesh? ShellOf(MouldDefinition definition, MouldMesh mould)
+    {
+        var body = mould.RecoverBody(_engine);
+        if (body.IsFailure) return null;
+
+        var shell = definition.Generate(_engine, body.Value);
+        return shell.IsSuccess ? shell.Value : null;
     }
 
     private static Dictionary<string, object?> Offsets(MouldDefinition definition) => definition switch
