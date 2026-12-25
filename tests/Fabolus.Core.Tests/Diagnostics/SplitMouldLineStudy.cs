@@ -83,6 +83,80 @@ public class SplitMouldLineStudy
     }
 
     /// <summary>
+    /// Every stretch of the line that climbs past the print limit against the chosen axis, and what it
+    /// would take to bring it under: a stretch that gains <c>h</c> mm of height needs <c>h</c> mm of
+    /// travel across the axis to do it at 45 degrees, and has only what it covers now. Moving the line
+    /// within its wall - a quarter of the wall either side of centre, the scorecard's mark - can add
+    /// at most half a wall of sideways travel to a stretch; what a stretch is short by beyond that can
+    /// only come from leaving the rim. The wall is the scorecard's figure for the body.
+    /// </summary>
+    [DiagnosticTheory]
+    [InlineData("chin.3mf", 5.6)]
+    [InlineData("ear.3mf", 5.2)]
+    [InlineData("eye.3mf", 5.6)]
+    [InlineData("larynx_large.3mf", 10.5)]
+    [InlineData("larynx_small.3mf", 5.7)]
+    [InlineData("nose.3mf", 5.7)]
+    [InlineData("scalp.3mf", 5.3)]
+    [InlineData("test bolus standard.3mf", 10.9)]
+    public void SteepStretches(string file, double wallMm)
+    {
+        var mould = SavedMoulds.Mould(SavedMoulds.Open(_engine, Asset(file)).Value).Value;
+        var body = _sut.GetBodyMesh(mould).Value;
+        var line = _sut.GeneratePartingLineFromBody(body, LineRecipe).Value;
+        var chosen = PartingAxisFit.Choose(line);
+        var axis = chosen.Axis;
+
+        double within = 0, beyond = 0, furthest = 0;
+        var rows = new List<string>();
+        for (int l = 0; l < line.Loops.Count; l++)
+        {
+            var loop = line.Loops[l];
+            int n = loop.Count;
+            bool Steep(int i)
+            {
+                var step = loop[(i + 1) % n] - loop[i];
+                return step.Length > 1e-9 && Math.Abs(step.Dot(axis)) / step.Length > Math.Sin(Math.PI / 4);
+            }
+
+            int start = Enumerable.Range(0, n).FirstOrDefault(i => !Steep(i), -1);
+            if (start < 0) continue;
+
+            for (int k = 1; k <= n; k++)
+            {
+                int i = (start + k) % n;
+                if (!Steep(i)) continue;
+
+                int first = i;
+                double length = 0;
+                while (k <= n && Steep((start + k) % n))
+                {
+                    int j = (start + k) % n;
+                    length += loop[j].DistanceTo(loop[(j + 1) % n]);
+                    k++;
+                }
+
+                int end = (start + k) % n;
+                var whole = loop[end] - loop[first];
+                double height = Math.Abs(whole.Dot(axis));
+                double run = (whole - (axis * whole.Dot(axis))).Length;
+                double reach = Math.Sqrt((run * run) + (0.25 * wallMm * wallMm));
+                double shortBy = Math.Max(0.0, height - run);
+                bool inWall = height <= reach;
+                if (inWall) within += length; else beyond += length;
+                if (!inWall) furthest = Math.Max(furthest, shortBy / 2.0);
+                rows.Add($"    loop {l} points {first}-{end}: {length,5:F1} mm climbing {height,5:F1} mm over {run,5:F1} mm across ({Math.Atan2(height, run) * 180 / Math.PI,2:F0} deg overall), " +
+                         $"short of 45 deg by {shortBy,5:F1} mm of travel: {(inWall ? "within the wall's reach" : $"needs the line about {shortBy / 2.0:F1} mm off the rim")}");
+            }
+        }
+
+        _out.WriteLine(
+            $"=== {file}: axis {chosen.TiltDeg:F1} deg off the fitted normal, wall {wallMm} mm: {within + beyond:F1} mm of line past 45 deg in {rows.Count} stretch(es); " +
+            $"{within:F1} mm within the wall's reach, {beyond:F1} mm not (furthest about {furthest:F1} mm off the rim)");
+        foreach (var row in rows) _out.WriteLine(row);
+    }
+
+    /// <summary>
     /// The least doubling back any centre sees the footprint with, over a grid of centres across its
     /// bounds. Zero means the footprint is star-shaped about that centre.
     /// </summary>

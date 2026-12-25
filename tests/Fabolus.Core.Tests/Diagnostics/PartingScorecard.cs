@@ -356,6 +356,7 @@ public class PartingScorecard
 
         if (!string.IsNullOrWhiteSpace(directory))
             DrawLine(Path.Combine(directory, id + "-line.png"), id, body.Mesh, line, bands, axis, turnings, biases);
+            DrawAxis(Path.Combine(directory, id + "-axis.png"), id, body.Mesh, line, axis);
 
         // ------------------------------------------------------------ each sweep
         var sweeps = new Dictionary<string, object?>();
@@ -1409,6 +1410,90 @@ public class PartingScorecard
         ContactSheet.Save(path, tiles, 4, TileSize, Options.Background,
             $"{id}: parting line (redder = sharper turn, full red at {fullScale:F0} deg)",
             [("parting line", LineColour), ("sharp turn", Steep), ("rim crease", CreaseA), ("other crease", CreaseB), ("marked point", Fold)]);
+    }
+
+    /// <summary>
+    /// The line against the axis it is swept across, red where it climbs past the print limit: down
+    /// the axis in force and down the line's own best-fit normal, for the footprint each gives; from
+    /// two sides across the axis, where a climb shows as one; and close on the steepest stretch.
+    /// What is red here no surface through this line on this axis can be flatter than.
+    /// </summary>
+    private void DrawAxis(string path, string id, IMesh body, PartingLine line, Vector3 axis)
+    {
+        var fitted = PartingAxisFit.FittedNormal(line.Loops[0]);
+        if (fitted == Vector3.Zero) return;
+        if (fitted.Dot(axis) < 0) fitted = -fitted;
+
+        var along = PartingAxisFit.Score(line, axis, SteepDeg);
+        var alongFitted = PartingAxisFit.Score(line, fitted, SteepDeg);
+        var (u, v) = Frame(axis);
+        var tiles = new List<Tile>();
+
+        static double Climb(Vector3 from, Vector3 to, Vector3 against)
+        {
+            var step = to - from;
+            return step.Length < 1e-9 ? 0.0 : Math.Asin(Math.Min(1.0, Math.Abs(step.Normalize().Dot(against)))) * 180.0 / Math.PI;
+        }
+
+        void Paint(Raster raster, Camera camera, Vector3 against)
+        {
+            foreach (var loop in line.Loops)
+            {
+                int count = loop.Count;
+                MeshRasterizer.DrawPolyline(raster, camera, loop, true,
+                    i => Climb(loop[i], loop[(i + 1) % count], against) > SteepDeg ? Steep : LineColour, Options);
+            }
+        }
+
+        void Whole(string name, Vector3 look, Vector3 against, string note)
+        {
+            var camera = Camera.Fit(body, new View(name, look), TileSize, TileSize);
+            var raster = MeshRasterizer.Render(body, camera, TileSize, TileSize, Options);
+            Paint(raster, camera, against);
+            tiles.Add(new Tile(name, raster, note));
+        }
+
+        string Note(PartingAxisScore s) =>
+            $"{s.FootprintCrossings + s.FootprintOverlaps} cross, {s.BackSteps} back, {s.SteepLengthMm:F0} mm steep";
+
+        Whole("down the axis", -axis, axis, Note(along));
+        Whole("down the fitted normal", -fitted, fitted, Note(alongFitted));
+        Whole("across the axis", u, axis, $"range {along.HeightRangeMm:F0} mm");
+        Whole("across, quarter turn", v, axis, $"steepest {along.SteepestClimbDeg:F0} deg");
+
+        // The steepest stretch, from outside the body and square to the axis, so its climb is in the picture.
+        var steepest = (Climb: -1.0, At: line.Loops[0][0], Centre: Vector3.Zero);
+        foreach (var loop in line.Loops)
+        {
+            var centre = Vector3.Zero;
+            foreach (var p in loop) centre += p;
+            centre /= loop.Count;
+
+            for (int i = 0; i < loop.Count; i++)
+            {
+                double climb = Climb(loop[i], loop[(i + 1) % loop.Count], axis);
+                if (climb > steepest.Climb) steepest = (climb, (loop[i] + loop[(i + 1) % loop.Count]) * 0.5, centre);
+            }
+        }
+
+        var outward = steepest.At - steepest.Centre;
+        outward -= axis * outward.Dot(axis);
+        if (outward.LengthSquared > 1e-9)
+        {
+            foreach (var (name, look) in new[] { ("steepest climb, from outside", -outward.Normalize()), ("steepest climb, down axis", -axis) })
+            {
+                var camera = Camera.Focus(body, new View(name, look), steepest.At, 14.0, TileSize, TileSize);
+                var raster = MeshRasterizer.Render(body, camera, TileSize, TileSize, Options);
+                Paint(raster, camera, axis);
+                MeshRasterizer.DrawMarker(raster, camera, steepest.At, Fold, Options, 5);
+                tiles.Add(new Tile(name, raster, $"{steepest.Climb:F0} deg"));
+            }
+        }
+
+        ContactSheet.Save(path, tiles, 3, TileSize, Options.Background,
+            $"{id}: line against its axis, {along.TiltDeg:F1} deg off fitted. Red past {SteepDeg:F0} deg: " +
+            $"{along.SteepLengthMm:F0} mm ({alongFitted.SteepLengthMm:F0} mm on fitted)",
+            [("parting line", LineColour), ("climbing past the limit", Steep), ("marked point", Fold)]);
     }
 
     /// <summary>The pieces as one mesh, each pushed away from the others' middle along the axis.</summary>

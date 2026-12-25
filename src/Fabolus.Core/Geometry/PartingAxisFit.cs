@@ -1,8 +1,33 @@
+using System.Text.Json.Serialization;
+
 namespace Fabolus.Core.Geometry;
+
+/// <summary>What kind of surface the axis is being chosen for - see <see cref="PartingAxisFit"/>.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PartingAxisObjective
+{
+    /// <summary>
+    /// A surface carried outward from the line by bearing about a centre, as the mould loft is. It
+    /// folds where the footprint crosses itself and where it runs backwards about its centre, so both
+    /// count, in that order, ahead of line past the slope limit. The zero value and the default.
+    /// </summary>
+    Loft,
+
+    /// <summary>
+    /// A surface that is a height over the plane across the axis. It has no centre, so a footprint
+    /// that runs backwards about one costs it nothing; what it cannot have is two heights over one
+    /// place, which is the footprint crossing itself or one loop's footprint crossing another's. Then
+    /// line past the slope limit, which no height field through the line can be flatter than.
+    /// </summary>
+    HeightField,
+}
 
 /// <summary>Settings for <see cref="PartingAxisFit.Choose"/>.</summary>
 public sealed record PartingAxisOptions
 {
+    /// <summary>What the axis is chosen for - see <see cref="PartingAxisObjective"/>.</summary>
+    public PartingAxisObjective Objective { get; init; } = PartingAxisObjective.Loft;
+
     /// <summary>
     /// How far from the line's own best-fit normal the axis may be turned, in degrees.
     ///
@@ -38,9 +63,6 @@ public sealed record PartingAxisOptions
     /// </summary>
     public double SteepToleranceMm { get; init; } = 2.0;
 
-    /// <summary>Steepest climb, in degrees, that two directions may differ by and still count as equal on it.</summary>
-    public double ClimbToleranceDeg { get; init; } = 1.0;
-
     public static PartingAxisOptions Default { get; } = new();
 }
 
@@ -50,6 +72,7 @@ public sealed record PartingAxisOptions
 /// </summary>
 /// <param name="Axis">The direction, unit length.</param>
 /// <param name="FootprintCrossings">How many times the loops' footprints, seen along the axis, cross themselves.</param>
+/// <param name="FootprintOverlaps">How many times one loop's footprint crosses another's.</param>
 /// <param name="BackSteps">Segments of the outer loop whose bearing about its centre runs against the way the loop winds.</param>
 /// <param name="BackwardDeg">The same, as the bearing those segments give back in all, in degrees.</param>
 /// <param name="SteepLengthMm">Length of line, over every loop, climbing more steeply than the limit.</param>
@@ -57,7 +80,7 @@ public sealed record PartingAxisOptions
 /// <param name="HeightRangeMm">How far the outer loop reaches along the axis.</param>
 /// <param name="TiltDeg">How far the axis is from the outer loop's best-fit normal, in degrees.</param>
 public readonly record struct PartingAxisScore(
-    Vector3 Axis, int FootprintCrossings, int BackSteps, double BackwardDeg,
+    Vector3 Axis, int FootprintCrossings, int FootprintOverlaps, int BackSteps, double BackwardDeg,
     double SteepLengthMm, double SteepestClimbDeg, double HeightRangeMm, double TiltDeg);
 
 /// <summary>
@@ -77,9 +100,19 @@ public readonly record struct PartingAxisScore(
 ///
 /// <para>
 /// So the directions round the fitted normal are scored on those things in the order they hurt -
-/// footprint crossings, then doubling back, then length of line past the limit, then the steepest
-/// climb - and among directions that tie, the one nearest the fitted normal wins. The last rule is
-/// what keeps a body that already had nothing wrong with it on the axis it had.
+/// footprint crossings, then doubling back, then length of line past the limit - and among directions
+/// that tie, the one nearest the fitted normal wins. The last rule is what keeps a body that already
+/// had nothing wrong with it on the axis it had, and it matters: the fitted normal is the direction
+/// the line ranges least in height from, so every degree away from it makes a surface through the
+/// line steeper everywhere else. The steepest single climb is reported and not chosen on. Chosen on,
+/// it moved eye's axis 16 degrees to bring one segment from 64 degrees to 48, and the flange built on
+/// that axis was steeper for it (7.7% of it past 45 degrees against 3.2%).
+/// </para>
+///
+/// <para>
+/// Which of those things matter depends on the surface - see <see cref="PartingAxisObjective"/>. A
+/// loft cares about doubling back because it maps the line to the mould's outline by bearing; a
+/// height field does not, and cares instead that no two loops lie over each other.
 /// </para>
 ///
 /// <para>
@@ -125,8 +158,9 @@ public static class PartingAxisFit
         var (u, v) = Frame(axis);
         double steepSin = Math.Sin(steepDeg * Math.PI / 180.0);
 
-        int crossings = 0;
+        int crossings = 0, overlaps = 0;
         double steepLength = 0.0, steepestSin = 0.0;
+        var footprints = new List<(double[] X, double[] Y)>(line.Loops.Count);
 
         foreach (var loop in line.Loops)
         {
@@ -140,6 +174,8 @@ public static class PartingAxisFit
             }
 
             crossings += Crossings(x, y);
+            foreach (var other in footprints) overlaps += Crossings(x, y, other.X, other.Y);
+            footprints.Add((x, y));
 
             for (int i = 0; i < n; i++)
             {
@@ -165,7 +201,7 @@ public static class PartingAxisFit
         }
 
         return new PartingAxisScore(
-            axis, crossings, backSteps, backward * 180.0 / Math.PI, steepLength,
+            axis, crossings, overlaps, backSteps, backward * 180.0 / Math.PI, steepLength,
             Math.Asin(Math.Min(1.0, steepestSin)) * 180.0 / Math.PI, high - low,
             Math.Acos(Math.Clamp(Math.Abs(axis.Dot(fitted)), 0.0, 1.0)) * 180.0 / Math.PI);
     }
@@ -207,24 +243,24 @@ public static class PartingAxisFit
     }
 
     /// <summary>
-    /// The winner by elimination, a criterion at a time: fewest crossings; of those, least doubling
-    /// back; of those, least steep length; of those, lowest steepest climb; of those, nearest the
-    /// fitted normal. Each step keeps everything within its tolerance of the best, so a criterion
-    /// further down is not thrown away for a difference further up that is only noise.
+    /// The winner by elimination, a criterion at a time: fewest crossings, of a loop with itself or
+    /// with another; of those, for a loft, least doubling back; of those, least steep length; of
+    /// those, nearest the fitted normal. Each step keeps everything within its tolerance of the best,
+    /// so a criterion further down is not thrown away for a difference further up that is only noise.
     /// </summary>
     private static PartingAxisScore Best(List<PartingAxisScore> candidates, PartingAxisOptions options)
     {
-        int crossings = candidates.Min(c => c.FootprintCrossings);
-        candidates = candidates.Where(c => c.FootprintCrossings == crossings).ToList();
+        int crossings = candidates.Min(c => c.FootprintCrossings + c.FootprintOverlaps);
+        candidates = candidates.Where(c => c.FootprintCrossings + c.FootprintOverlaps == crossings).ToList();
 
-        double backward = candidates.Min(c => c.BackwardDeg);
-        candidates = candidates.Where(c => c.BackwardDeg <= backward + options.BackwardToleranceDeg).ToList();
+        if (options.Objective == PartingAxisObjective.Loft)
+        {
+            double backward = candidates.Min(c => c.BackwardDeg);
+            candidates = candidates.Where(c => c.BackwardDeg <= backward + options.BackwardToleranceDeg).ToList();
+        }
 
         double steep = candidates.Min(c => c.SteepLengthMm);
         candidates = candidates.Where(c => c.SteepLengthMm <= steep + options.SteepToleranceMm).ToList();
-
-        double climb = candidates.Min(c => c.SteepestClimbDeg);
-        candidates = candidates.Where(c => c.SteepestClimbDeg <= climb + options.ClimbToleranceDeg).ToList();
 
         var best = candidates[0];
         foreach (var candidate in candidates)
@@ -323,10 +359,39 @@ public static class PartingAxisFit
         }
 
         return crossings;
-
-        static double Side(double ax, double ay, double bx, double by, double px, double py) =>
-            ((bx - ax) * (py - ay)) - ((by - ay) * (px - ax));
     }
+
+    /// <summary>How many times one closed footprint crosses another.</summary>
+    private static int Crossings(double[] ax, double[] ay, double[] bx, double[] by)
+    {
+        int crossings = 0;
+
+        for (int i = 0; i < ax.Length; i++)
+        {
+            int i2 = (i + 1) % ax.Length;
+            double minX = Math.Min(ax[i], ax[i2]), maxX = Math.Max(ax[i], ax[i2]);
+            double minY = Math.Min(ay[i], ay[i2]), maxY = Math.Max(ay[i], ay[i2]);
+
+            for (int j = 0; j < bx.Length; j++)
+            {
+                int j2 = (j + 1) % bx.Length;
+                if (Math.Max(bx[j], bx[j2]) < minX || Math.Min(bx[j], bx[j2]) > maxX
+                    || Math.Max(by[j], by[j2]) < minY || Math.Min(by[j], by[j2]) > maxY)
+                    continue;
+
+                double d1 = Side(ax[i], ay[i], ax[i2], ay[i2], bx[j], by[j]);
+                double d2 = Side(ax[i], ay[i], ax[i2], ay[i2], bx[j2], by[j2]);
+                double d3 = Side(bx[j], by[j], bx[j2], by[j2], ax[i], ay[i]);
+                double d4 = Side(bx[j], by[j], bx[j2], by[j2], ax[i2], ay[i2]);
+                if (d1 * d2 < 0 && d3 * d4 < 0) crossings++;
+            }
+        }
+
+        return crossings;
+    }
+
+    private static double Side(double ax, double ay, double bx, double by, double px, double py) =>
+        ((bx - ax) * (py - ay)) - ((by - ay) * (px - ax));
 
     private static double Wrap(double angle)
     {

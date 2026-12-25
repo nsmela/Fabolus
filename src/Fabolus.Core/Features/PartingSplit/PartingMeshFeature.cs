@@ -720,7 +720,8 @@ public sealed class PartingMeshFeature
                     partingLine.Loops[0],
                     parameters.Axis,
                     body.Mesh,
-                    body.ParentMould.Value.Mesh)
+                    body.ParentMould.Value.Mesh,
+                    options: parameters.Loft)
                 : _parting.GenerateSurfaceSweepFlangeMesh3D(
                     partingLine.Loops[0],
                     parameters.Axis,
@@ -801,7 +802,9 @@ public sealed class PartingMeshFeature
         // sidestepped them. Repairing by cutting reaches the same place without the voxel grid: the
         // same chin cutter comes back with 26, still watertight, and with fewer triangles than it
         // started with. Relaxing, which is what this used to get by default, took it to 1,107.
-        var extruded = _parting.ExtrudeFlange(surface, parameters.Axis, parameters.Depth);
+        var extruded = parameters.Thickening == PartingMeshThickening.ExtrudeFacingFolds
+            ? _parting.ExtrudeFlangeFacingFolds(surface, parameters.Depth)
+            : _parting.ExtrudeFlange(surface, parameters.Axis, parameters.Depth);
         return RepairIfSelfIntersecting(extruded);
     }
 
@@ -1600,6 +1603,23 @@ public enum PartingMeshThickening
     /// </para>
     /// </summary>
     Offset,
+
+    /// <summary>
+    /// <see cref="Extrude"/>, with the vertices on a fold moved along the direction that faces every
+    /// face round them instead of along their area-weighted normal - see
+    /// <see cref="Fabolus.Core.Geometry.IPartingTools.ExtrudeFlangeFacingFolds"/>.
+    ///
+    /// <para>
+    /// Extruding does not only copy a surface's crossings; along a sharp fold it makes its own. The
+    /// weighted normal of a fold's vertex is carried by whichever faces are larger and can lean more
+    /// than a right angle from the smaller ones, and the copy of the vertex then comes out through a
+    /// face it belongs to. Every one of the 75 crossings in larynx_small's lofted cutter is that, and
+    /// every one of the 6 in chin's swept one, on surfaces that do not cross themselves at all. Facing
+    /// the fold takes both to none. A vertex that is not on a fold is moved exactly as
+    /// <see cref="Extrude"/> moves it, so a surface without one gives the identical cutter.
+    /// </para>
+    /// </summary>
+    ExtrudeFacingFolds,
 }
 
 /// <summary>Which of the two ways of dividing the mould with the parting mesh is used.</summary>
@@ -1807,6 +1827,12 @@ public sealed record PartingMeshParameters
     /// whatever the defaults later become.
     /// </summary>
     public PartingAxisOptions AxisFit { get; init; } = PartingAxisOptions.Default;
+
+    /// <summary>
+    /// Choices in how <see cref="PartingMeshSweep.MouldLoft"/> is built; ignored by the other sweeps.
+    /// The default is the loft as it has always been built.
+    /// </summary>
+    public PartingLoftOptions Loft { get; init; } = PartingLoftOptions.Default;
 
     /// <summary>How the flange is swept outward from the line - see <see cref="PartingMeshSweep"/>.</summary>
     public PartingMeshSweep Sweep { get; init; } = PartingMeshSweep.PlanarWavefront;
