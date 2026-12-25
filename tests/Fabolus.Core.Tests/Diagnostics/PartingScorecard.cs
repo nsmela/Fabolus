@@ -64,12 +64,15 @@ public class PartingScorecard
         [PartingMeshSweep.MouldLoft, PartingMeshSweep.SurfaceSweep, PartingMeshSweep.SkinBisector, PartingMeshSweep.HeightField];
 
     /// <summary>
-    /// The height-field sweep's two settings, as this run scores it. FABOLUS_HEIGHTFIELD_CELL and
-    /// FABOLUS_HEIGHTFIELD_SLOPE override them for a scratch run; a recorded attempt changes them here.
+    /// The height-field sweep's settings, as this run scores it. FABOLUS_HEIGHTFIELD_CELL,
+    /// FABOLUS_HEIGHTFIELD_SLOPE and FABOLUS_HEIGHTFIELD_HOLD (0 or 1) override them for a scratch run; a
+    /// recorded attempt changes them here.
     /// </summary>
     private static double HeightFieldCellMm => Setting("FABOLUS_HEIGHTFIELD_CELL", 1.0);
 
     private static double HeightFieldMaxSlopeDeg => Setting("FABOLUS_HEIGHTFIELD_SLOPE", 90.0);
+
+    private static bool HeightFieldHoldLine => Setting("FABOLUS_HEIGHTFIELD_HOLD", 1.0) != 0.0;
 
     private static double Setting(string name, double fallback) =>
         double.TryParse(Environment.GetEnvironmentVariable(name), System.Globalization.NumberStyles.Float,
@@ -111,6 +114,7 @@ public class PartingScorecard
             : PartingSplitMethod.SeveredComponents,
         HeightFieldCellMm = HeightFieldCellMm,
         HeightFieldMaxSlopeDeg = HeightFieldMaxSlopeDeg,
+        HeightFieldHoldLine = HeightFieldHoldLine,
         Thickening = PartingMeshThickening.Extrude,
         Depth = PartingMeshParameters.DefaultDepth,
         FlangeMaxSlopeDeg = 80.0,
@@ -678,6 +682,7 @@ public class PartingScorecard
             result["recipe"] = new Dictionary<string, object?>
             {
                 ["cellMm"] = R(grid.Cell), ["maxSlopeDeg"] = resolved.HeightFieldMaxSlopeDeg,
+                ["holdLine"] = resolved.HeightFieldHoldLine,
                 ["grid"] = new[] { grid.Nu, grid.Nv },
             };
         }

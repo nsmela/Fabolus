@@ -1247,6 +1247,7 @@ public sealed class PartingMeshFeature
     {
         CellMm = parameters.HeightFieldCellMm,
         MaxSlopeDeg = parameters.HeightFieldMaxSlopeDeg,
+        HoldLine = parameters.HeightFieldHoldLine,
     };
 
     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
@@ -1911,10 +1912,11 @@ public enum PartingMeshSweep
     /// </para>
     ///
     /// <para>
-    /// What it gives up is the line, where the line is too steep for it. With
-    /// <see cref="PartingMeshParameters.HeightFieldMaxSlopeDeg"/> at 90 the surface passes through the
-    /// line everywhere and is as steep as the line climbs; below that it leaves the line where holding
-    /// to it would be steeper and parts the body some way off the line instead.
+    /// What it cannot do is be flatter than the line it passes through. Held to the line, which is the
+    /// default, it is as steep as the line climbs. With
+    /// <see cref="PartingMeshParameters.HeightFieldHoldLine"/> off it leaves the line where holding to
+    /// it would be steeper than <see cref="PartingMeshParameters.HeightFieldMaxSlopeDeg"/> and parts
+    /// the body some way off the line instead.
     /// </para>
     /// </summary>
     HeightField,
@@ -2092,18 +2094,30 @@ public sealed record PartingMeshParameters
     public double HeightFieldCellMm { get; init; } = 1.0;
 
     /// <summary>
-    /// The steepest <see cref="PartingMeshSweep.HeightField"/> lets the mating face be, in degrees off
-    /// level, before the surface leaves the parting line rather than climb with it. Only consulted
-    /// under that sweep.
+    /// The slope, in degrees off level, past which <see cref="PartingMeshSweep.HeightField"/> charges
+    /// the mating face heavily for being steep. Only consulted under that sweep.
     ///
     /// <para>
-    /// 90 is the default and means the line is never left: the halves part exactly where the line was
-    /// traced, and the mating face is as steep as the line makes it. Lower it and the face flattens
-    /// where the line climbs, at the cost of the halves parting off the line there - across the body's
-    /// own skin, so that part of the cast sits in the half the line had given to the other.
+    /// 90 is the default and charges nothing: the surface is the plain membrane through the line. Set
+    /// it to the slope the face should stay under and a climb that would pass it is spread over more of
+    /// the face. What the line itself makes steep stays steep unless
+    /// <see cref="HeightFieldHoldLine"/> is turned off.
     /// </para>
     /// </summary>
     public double HeightFieldMaxSlopeDeg { get; init; } = 90.0;
+
+    /// <summary>
+    /// Whether <see cref="PartingMeshSweep.HeightField"/> keeps its surface on the parting line however
+    /// steep that makes it. Only consulted under that sweep.
+    ///
+    /// <para>
+    /// On is the default: the halves part where the line was traced. Off, the surface leaves the line
+    /// wherever holding to it would be steeper than <see cref="HeightFieldMaxSlopeDeg"/>, and the face
+    /// flattens there at the cost of the halves parting off the line - across the body's own skin, so
+    /// that part of the cast sits in the half the line had given to the other.
+    /// </para>
+    /// </summary>
+    public bool HeightFieldHoldLine { get; init; } = true;
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;

@@ -141,7 +141,7 @@ public class HeightFieldPartingTests
     }
 
     [Fact]
-    public void Solve_WithASlopeLimit_LetsGoOfAStepItCouldOnlyClimbSteeply()
+    public void Solve_NotHeldToTheLine_LetsGoOfAStepItCouldOnlyClimbSteeply()
     {
         // Two blocks pinned 12 mm apart in height with two cells between them: held to both, the
         // surface has to climb at 80 degrees across the gap.
@@ -155,7 +155,9 @@ public class HeightFieldPartingTests
             }
 
         var held = HeightFieldParting.Solve(layout, limits, HeightFieldOptions.Default, start: 6.0);
-        var eased = HeightFieldParting.Solve(layout, limits, HeightFieldOptions.Default with { MaxSlopeDeg = 45.0 }, start: 6.0);
+        var charged = HeightFieldParting.Solve(layout, limits, HeightFieldOptions.Default with { MaxSlopeDeg = 45.0 }, start: 6.0);
+        var eased = HeightFieldParting.Solve(
+            layout, limits, HeightFieldOptions.Default with { MaxSlopeDeg = 45.0, HoldLine = false }, start: 6.0);
 
         SteepestDeg(held).Should().BeGreaterThan(70.0, "holding to both blocks leaves no room to climb gently");
         SteepestDeg(eased).Should().BeLessThan(52.0, "a slope limit is charged heavily past its angle");
@@ -163,9 +165,10 @@ public class HeightFieldPartingTests
         int left = Enumerable.Range(0, eased.Heights.Length)
             .Count(n => !double.IsInfinity(limits.Top[n]) && Math.Abs(eased.Heights[n] - limits.Top[n]) > 0.05);
         left.Should().BeGreaterThan(0, "the only way to flatten the step is to leave some of what was pinned");
-        Enumerable.Range(0, held.Heights.Length)
-            .Count(n => !double.IsInfinity(limits.Top[n]) && Math.Abs(held.Heights[n] - limits.Top[n]) > 1e-9)
-            .Should().Be(0, "without a limit nothing pinned is ever left");
+        foreach (var kept in new[] { held, charged })
+            Enumerable.Range(0, kept.Heights.Length)
+                .Count(n => !double.IsInfinity(limits.Top[n]) && Math.Abs(kept.Heights[n] - limits.Top[n]) > 1e-9)
+                .Should().Be(0, "held to the line, nothing pinned is ever left, whatever slope is charged");
     }
 
     [Fact]

@@ -127,8 +127,9 @@ public class HeightFieldProbe
 
     /// <summary>
     /// The height-field split of one saved mould, stage by stage, with what each stage cost and what
-    /// the checked route makes of it. FABOLUS_HEIGHTFIELD_CELL and FABOLUS_HEIGHTFIELD_SLOPE override the
-    /// grid spacing and the slope limit, for trying a setting without recording an attempt.
+    /// the checked route makes of it. FABOLUS_HEIGHTFIELD_CELL, FABOLUS_HEIGHTFIELD_SLOPE and
+    /// FABOLUS_HEIGHTFIELD_HOLD (0 or 1) override the grid spacing, the slope limit and whether the line
+    /// is held, for trying a setting without recording an attempt.
     /// </summary>
     [DiagnosticTheory]
     [InlineData("chin.3mf")]
@@ -159,6 +160,7 @@ public class HeightFieldProbe
             Verification = PartingSplitVerification.Checked,
             HeightFieldCellMm = Setting("FABOLUS_HEIGHTFIELD_CELL", 1.0),
             HeightFieldMaxSlopeDeg = Setting("FABOLUS_HEIGHTFIELD_SLOPE", 90.0),
+            HeightFieldHoldLine = Setting("FABOLUS_HEIGHTFIELD_HOLD", 1.0) != 0.0,
         };
         var resolved = PartingMeshFeature.ResolveAxis(line, recipe).Value;
         var axis = resolved.Axis.Normalize();
@@ -201,6 +203,42 @@ public class HeightFieldProbe
         _out.WriteLine(
             $"  realised line {length:F0} mm in {realised.Count} segments against a traced {traced.Sum(t => t.P.DistanceTo(t.Q)):F0} mm; " +
             $"off the traced line by mean {(length > 0 ? off / length : 0):F2} mm, max {worst:F2} mm");
+
+        // The mating face as the scorecard takes it: the facets outside the body and inside the mould.
+        var vs = built.Value.Vertices;
+        var ts = built.Value.Triangles;
+        var centres = System.Collections.Immutable.ImmutableArray.CreateBuilder<Vector3>(ts.Length / 3);
+        var slopes = new (double Deg, double Area)[ts.Length / 3];
+        for (int f = 0; f < slopes.Length; f++)
+        {
+            Vector3 a = vs[ts[3 * f]], b = vs[ts[(3 * f) + 1]], c = vs[ts[(3 * f) + 2]];
+            centres.Add((a + b + c) / 3.0);
+            var cross = (b - a).Cross(c - a);
+            slopes[f] = (Math.Acos(Math.Clamp(Math.Abs(cross.Dot(axis)) / cross.Length, 0.0, 1.0)) * 180.0 / Math.PI, 0.5 * cross.Length);
+        }
+
+        var all = centres.MoveToImmutable();
+        var toBody = _engine.Spatial.IndexFor(body.Mesh).Value.SignedDistances(all);
+        var toMould = _engine.Spatial.IndexFor(mould.Mesh).Value.SignedDistances(all);
+        var mating = Enumerable.Range(0, slopes.Length).Where(f => toMould[f] < 0.0 && toBody[f] > 0.0)
+            .Select(f => slopes[f]).OrderBy(x => x.Deg).ToList();
+        double matingArea = mating.Sum(x => x.Area);
+        double At(double share)
+        {
+            double seen = 0.0;
+            foreach (var (deg, area) in mating)
+            {
+                seen += area;
+                if (seen >= share * matingArea) return deg;
+            }
+
+            return mating.Count == 0 ? 0.0 : mating[^1].Deg;
+        }
+
+        _out.WriteLine(
+            $"  mating face {matingArea:F0} mm2: slope median {At(0.5):F1}, p90 {At(0.9):F1}, max {(mating.Count == 0 ? 0.0 : mating[^1].Deg):F1} deg, " +
+            $"{100.0 * mating.Where(x => x.Deg > 45.0).Sum(x => x.Area) / Math.Max(matingArea, 1e-9):F1}% past 45 deg; " +
+            $"line off by more than 1 mm over {100.0 * realised.Where(sg => traced.Min(t => SegmentDistance((sg.P + sg.Q) * 0.5, t.P, t.Q)) > 1.0).Sum(sg => sg.P.DistanceTo(sg.Q)) / Math.Max(length, 1e-9):F1}% of its length");
 
         clock.Restart();
         var cut = _sut.SplitHeightFieldVerified(mould, built.Value, body, resolved);

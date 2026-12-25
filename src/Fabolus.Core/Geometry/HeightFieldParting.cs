@@ -11,11 +11,19 @@ public sealed record HeightFieldOptions
     public double CellMm { get; init; } = 1.0;
 
     /// <summary>
-    /// The steepest the mating face may be, in degrees off level, before the surface lets go of the
-    /// parting line rather than climb with it. 90 and above never lets go: the surface passes through
-    /// the line everywhere and is as steep as the line makes it.
+    /// The slope, in degrees off level, past which steepness is charged heavily. Below it the surface
+    /// is a plain membrane; a climb that would go past it is spread out over more of the face instead,
+    /// as far as what the surface is held to allows. 90 and above charges nothing.
     /// </summary>
     public double MaxSlopeDeg { get; init; } = 90.0;
+
+    /// <summary>
+    /// Whether the surface is held to the parting line and inside the body's two skins however steep
+    /// that makes it. Off, the hold is limited to the pull of a bend at <see cref="MaxSlopeDeg"/>, so
+    /// where holding on would be steeper the surface lets go and cuts across the body there: the halves
+    /// then part off the line that was traced.
+    /// </summary>
+    public bool HoldLine { get; init; } = true;
 
     /// <summary>
     /// How far inside the body the surface keeps from the skin it runs under or over, in mm, wherever
@@ -109,10 +117,12 @@ public sealed class HeightFieldLimits
 ///
 /// <para>
 /// Where the line climbs steeply the surface has to climb with it, and that is the one thing a height
-/// field cannot flatten without leaving the line. <see cref="HeightFieldOptions.MaxSlopeDeg"/> is that
-/// trade, made explicit: below 90 the pull holding the surface to the two skins is limited to what a
-/// bend of that slope exerts, and slope past it is charged heavily, so the surface lets go of the line
-/// where holding on would be steeper and cuts across the body there instead.
+/// field cannot flatten without leaving the line. Two options say what is done about it.
+/// <see cref="HeightFieldOptions.MaxSlopeDeg"/> charges slope past a limit heavily, which spreads a
+/// climb over more of the face but cannot remove one the line itself makes. Turning
+/// <see cref="HeightFieldOptions.HoldLine"/> off is the trade made explicit: the pull holding the
+/// surface to the line and the skins is limited to what a bend at that slope exerts, so the surface
+/// lets go where holding on would be steeper and cuts across the body there instead.
 /// </para>
 /// </summary>
 public static class HeightFieldParting
@@ -240,7 +250,8 @@ public static class HeightFieldParting
             : Math.Tan(Math.Max(options.MaxSlopeDeg, 1.0) * Math.PI / 180.0);
 
         var heights = Cascade(
-            layout.Nu, layout.Nv, limits.Top, limits.Bottom, layout.Cell, slope, Math.Max(options.InsideMm, 0.0), start);
+            layout.Nu, layout.Nv, limits.Top, limits.Bottom, layout.Cell, slope, options.HoldLine,
+            Math.Max(options.InsideMm, 0.0), start);
 
         return new HeightFieldGrid
         {
@@ -594,7 +605,7 @@ public static class HeightFieldParting
     /// add detail.
     /// </summary>
     private static double[] Cascade(
-        int nu, int nv, double[] top, double[] bottom, double cell, double slope, double inside, double start)
+        int nu, int nv, double[] top, double[] bottom, double cell, double slope, bool held, double inside, double start)
     {
         int stride = CoarsestStride;
         while (stride > 1 && ((nu - 1) / stride < 4 || (nv - 1) / stride < 4)) stride /= 2;
@@ -609,7 +620,7 @@ public static class HeightFieldParting
             for (int n = 0; n < level.H.Length; n++)
                 level.H[n] = Math.Clamp(level.H[n], level.Low[n], level.High[n]);
 
-            Relax(level, cell * stride, slope, stride == 1 ? 800 : 3000);
+            Relax(level, cell * stride, slope, held, stride == 1 ? 800 : 3000);
             previous = level;
         }
 
@@ -666,9 +677,9 @@ public static class HeightFieldParting
     ///
     /// <para>
     /// What a node pays is a spring to each neighbour, far stiffer past the slope limit when there is
-    /// one, and a charge for every millimetre it sits outside its allowed heights. Without a slope
-    /// limit that charge is unbounded, so the node never leaves them. With one it is the pull of a
-    /// bend at the limit, so a node lets go when holding on would take more than that.
+    /// one, and a charge for every millimetre it sits outside its allowed heights. Held, that charge
+    /// is unbounded, so the node never leaves them. Not held, it is the pull of a bend at the slope
+    /// limit, so a node lets go when holding on would take more than that.
     /// </para>
     ///
     /// <para>
@@ -676,13 +687,13 @@ public static class HeightFieldParting
     /// with the cavity, so it should have no say in where the mating face goes.
     /// </para>
     /// </summary>
-    private static void Relax(Level level, double spacing, double slope, int maxSweeps)
+    private static void Relax(Level level, double spacing, double slope, bool held, int maxSweeps)
     {
         int nu = level.Nu, nv = level.Nv;
         double[] h = level.H, low = level.Low, high = level.High;
         bool limited = !double.IsPositiveInfinity(slope);
         double reach = limited ? slope * spacing : double.PositiveInfinity;
-        double hold = reach;
+        double hold = held ? double.PositiveInfinity : reach;
 
         var inBody = new bool[h.Length];
         Span<double> hk = stackalloc double[4];
