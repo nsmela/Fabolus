@@ -1248,6 +1248,7 @@ public sealed class PartingMeshFeature
         CellMm = parameters.HeightFieldCellMm,
         MaxSlopeDeg = parameters.HeightFieldMaxSlopeDeg,
         HoldLine = parameters.HeightFieldHoldLine,
+        LineToleranceMm = parameters.HeightFieldLineToleranceMm,
     };
 
     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
@@ -2118,6 +2119,20 @@ public sealed record PartingMeshParameters
     /// </para>
     /// </summary>
     public bool HeightFieldHoldLine { get; init; } = true;
+
+    /// <summary>
+    /// How closely <see cref="PartingMeshSweep.HeightField"/> holds its surface to the parting line, as
+    /// the most a node beside the line may sit above or below the line's height at the nearest point
+    /// of it, in mm. Only consulted under that sweep.
+    ///
+    /// <para>
+    /// Null is the default and the loosest: a node is held within the range of heights the line has
+    /// within a cell of it, which lets the surface round off the line's jitter and the corners of its
+    /// climbs. Zero holds the surface to the line itself, so the body is parted exactly where the line
+    /// was traced and the face beside it is exactly as steep as the line.
+    /// </para>
+    /// </summary>
+    public double? HeightFieldLineToleranceMm { get; init; }
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;

@@ -26,6 +26,20 @@ public sealed record HeightFieldOptions
     public bool HoldLine { get; init; } = true;
 
     /// <summary>
+    /// How far above or below the parting line's height at the nearest point of the line a node beside
+    /// it may sit, in mm; null for no closer than the range of heights the line has within a cell of
+    /// the node, which is the loosest the hold gets.
+    ///
+    /// <para>
+    /// Null lets the surface round off what the line does within a cell - its jitter, and the corners
+    /// of a climb - so the mating face is a little flatter and the body is parted a little off the
+    /// line. Zero holds the surface to the line itself: the body is parted on it, and the face beside
+    /// it is exactly as steep as the line.
+    /// </para>
+    /// </summary>
+    public double? LineToleranceMm { get; init; }
+
+    /// <summary>
     /// How far inside the body the surface keeps from the skin it runs under or over, in mm, wherever
     /// the body is thick enough to allow it. What stops the surface lying along a flat face.
     /// </summary>
@@ -177,7 +191,7 @@ public static class HeightFieldParting
         if (axis.LengthSquared < 1e-18) return MeshErrors.InvalidPullDirection;
 
         var layout = Layout(body, mould, axis, options.CellMm);
-        var limits = LimitsFromLine(engine, layout, body, line);
+        var limits = LimitsFromLine(engine, layout, body, line, options.LineToleranceMm);
         if (limits.IsFailure) return limits.Error;
 
         double start = line.Loops.SelectMany(l => l).Average(p => p.Dot(layout.Axis));
@@ -225,14 +239,20 @@ public static class HeightFieldParting
     /// The limits the parting line sets: the body's surface divided into two skins along it, the upper
     /// one a ceiling and the lower one a floor - see <see cref="HeightFieldLimits"/>.
     /// </summary>
+    /// <param name="lineToleranceMm">See <see cref="HeightFieldOptions.LineToleranceMm"/>.</param>
     public static Result<HeightFieldLimits> LimitsFromLine(
-        IGeometryEngine engine, HeightFieldGrid layout, IMesh body, PartingLine line)
+        IGeometryEngine engine, HeightFieldGrid layout, IMesh body, PartingLine line, double? lineToleranceMm = null)
     {
         var skins = Skins(engine, body, line, layout.Axis);
         if (skins.IsFailure) return skins.Error;
 
         var (top, bottom) = Limits(
             body, line, skins.Value, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv);
+        if (lineToleranceMm is { } tolerance)
+            HoldToLine(
+                line, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv,
+                Math.Max(tolerance, 0.0), top, bottom);
+
         return new HeightFieldLimits { Top = top, Bottom = bottom };
     }
 
@@ -426,7 +446,7 @@ public static class HeightFieldParting
     ///
     /// <para>
     /// The line is laid in as both skins at once, so where it passes the two limits meet at its height
-    /// and the surface goes through it.
+    /// and the surface goes through it. How closely is <see cref="HoldToLine"/>'s to say.
     /// </para>
     /// </summary>
     private static (double[] Top, double[] Bottom) Limits(
@@ -527,6 +547,114 @@ public static class HeightFieldParting
             }
 
         return (top, bottom);
+    }
+
+    /// <summary>How far apart along the line, in cells of its footprint, two stretches are before they count as two.</summary>
+    private const double OneStretchCells = 4.0;
+
+    /// <summary>
+    /// Holds every corner of a cell the line crosses to within <paramref name="tolerance"/> of the
+    /// line's height at the point of it nearest that corner, seen along the axis.
+    ///
+    /// <para>
+    /// Laid into the cells, the line only says the surface passes somewhere between the lowest and the
+    /// highest it comes within a cell of a node, and where it climbs that is a wide range: the surface
+    /// is free to meet the body's skin a fraction of a millimetre off the line anywhere, and more where
+    /// the line is steep. Held to the nearest point, a facet whose corners all take their height from
+    /// the same stretch of line passes through it to within what the line curves over one cell, and
+    /// crosses it level.
+    /// </para>
+    ///
+    /// <para>
+    /// Where two separate stretches of line pass within a cell of one node - the line seen along the
+    /// axis crossing itself, or two loops one over the other - no single height is on both, and the
+    /// node is left free between them as before.
+    /// </para>
+    /// </summary>
+    private static void HoldToLine(
+        PartingLine line, Vector3 u, Vector3 v, Vector3 axis, double u0, double v0, double cell, int nu, int nv,
+        double tolerance, double[] top, double[] bottom)
+    {
+        int count = nu * nv;
+        var nearest = new double[count];
+        Array.Fill(nearest, double.PositiveInfinity);
+        var along = new double[count];
+        var loopOf = new int[count];
+        var low = new double[count];
+        var high = new double[count];
+
+        // Twice over the line: first for the nearest point of it to every node, then for whatever
+        // other stretch of it passes the node as well.
+        for (int pass = 0; pass < 2; pass++)
+            for (int l = 0; l < line.Loops.Count; l++)
+            {
+                var loop = line.Loops[l];
+                double round = 0.0;
+                for (int k = 0; k < loop.Count; k++)
+                {
+                    var step = loop[(k + 1) % loop.Count] - loop[k];
+                    round += Math.Sqrt((step.Dot(u) * step.Dot(u)) + (step.Dot(v) * step.Dot(v)));
+                }
+
+                double travelled = 0.0;
+                for (int k = 0; k < loop.Count; k++)
+                {
+                    Vector3 p = loop[k], q = loop[(k + 1) % loop.Count];
+                    double pu = p.Dot(u), pv = p.Dot(v), pz = p.Dot(axis);
+                    double du = q.Dot(u) - pu, dv = q.Dot(v) - pv, dz = q.Dot(axis) - pz;
+                    double planar = Math.Sqrt((du * du) + (dv * dv));
+
+                    int steps = Math.Max(1, (int)Math.Ceiling(p.DistanceTo(q) / (0.25 * cell)));
+                    int lastI = int.MinValue, lastJ = int.MinValue;
+                    for (int s = 0; s <= steps; s++)
+                    {
+                        double f = (double)s / steps;
+                        int i = (int)Math.Floor((pu + (f * du) - u0) / cell), j = (int)Math.Floor((pv + (f * dv) - v0) / cell);
+                        if (i == lastI && j == lastJ) continue;
+                        lastI = i; lastJ = j;
+                        if (i < 0 || j < 0 || i >= nu - 1 || j >= nv - 1) continue;
+
+                        for (int corner = 0; corner < 4; corner++)
+                        {
+                            int ni = i + (corner & 1), nj = j + (corner >> 1);
+                            double au = u0 + (ni * cell) - pu, av = v0 + (nj * cell) - pv;
+                            double t = planar < 1e-12 ? 0.0 : Math.Clamp(((au * du) + (av * dv)) / (planar * planar), 0.0, 1.0);
+                            double offU = au - (t * du), offV = av - (t * dv);
+                            double distance = (offU * offU) + (offV * offV);
+                            double z = pz + (t * dz), at = travelled + (t * planar);
+
+                            int n = (nj * nu) + ni;
+                            if (pass == 0)
+                            {
+                                if (distance >= nearest[n]) continue;
+                                nearest[n] = distance;
+                                along[n] = at;
+                                loopOf[n] = l;
+                                low[n] = high[n] = z;
+                            }
+                            else
+                            {
+                                double apart = Math.Abs(at - along[n]);
+                                if (loopOf[n] == l && Math.Min(apart, round - apart) <= OneStretchCells * cell) continue;
+                                low[n] = Math.Min(low[n], z);
+                                high[n] = Math.Max(high[n], z);
+                            }
+                        }
+                    }
+
+                    travelled += planar;
+                }
+            }
+
+        for (int n = 0; n < count; n++)
+        {
+            if (double.IsPositiveInfinity(nearest[n])) continue;
+
+            // Never looser than the range the cells already allow, which the nearest point is inside.
+            double loosest = Math.Min(top[n], low[n]), highest = Math.Max(bottom[n], high[n]);
+            top[n] = Math.Max(loosest, low[n] - tolerance);
+            bottom[n] = Math.Min(highest, high[n] + tolerance);
+        }
     }
 
     /// <summary>The most corners a triangle clipped to a triangle or a square can have, with room to spare.</summary>

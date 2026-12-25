@@ -161,6 +161,7 @@ public class HeightFieldProbe
             HeightFieldCellMm = Setting("FABOLUS_HEIGHTFIELD_CELL", 1.0),
             HeightFieldMaxSlopeDeg = Setting("FABOLUS_HEIGHTFIELD_SLOPE", 90.0),
             HeightFieldHoldLine = Setting("FABOLUS_HEIGHTFIELD_HOLD", 1.0) != 0.0,
+            HeightFieldLineToleranceMm = Setting("FABOLUS_HEIGHTFIELD_LINE_TOLERANCE", -1.0) is var tolerance && tolerance < 0.0 ? null : tolerance,
         };
         var resolved = PartingMeshFeature.ResolveAxis(line, recipe).Value;
         var axis = resolved.Axis.Normalize();

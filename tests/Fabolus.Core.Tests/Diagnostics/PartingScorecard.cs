@@ -74,6 +74,10 @@ public class PartingScorecard
 
     private static bool HeightFieldHoldLine => Setting("FABOLUS_HEIGHTFIELD_HOLD", 1.0) != 0.0;
 
+    /// <summary>Negative for the loosest hold, which is the recipe's null.</summary>
+    private static double? HeightFieldLineToleranceMm =>
+        Setting("FABOLUS_HEIGHTFIELD_LINE_TOLERANCE", -1.0) is var tolerance && tolerance < 0.0 ? null : tolerance;
+
     private static double Setting(string name, double fallback) =>
         double.TryParse(Environment.GetEnvironmentVariable(name), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out double value) ? value : fallback;
@@ -115,6 +119,7 @@ public class PartingScorecard
         HeightFieldCellMm = HeightFieldCellMm,
         HeightFieldMaxSlopeDeg = HeightFieldMaxSlopeDeg,
         HeightFieldHoldLine = HeightFieldHoldLine,
+        HeightFieldLineToleranceMm = HeightFieldLineToleranceMm,
         Thickening = PartingMeshThickening.Extrude,
         Depth = PartingMeshParameters.DefaultDepth,
         FlangeMaxSlopeDeg = 80.0,
@@ -683,6 +688,7 @@ public class PartingScorecard
             {
                 ["cellMm"] = R(grid.Cell), ["maxSlopeDeg"] = resolved.HeightFieldMaxSlopeDeg,
                 ["holdLine"] = resolved.HeightFieldHoldLine,
+                ["lineToleranceMm"] = resolved.HeightFieldLineToleranceMm,
                 ["grid"] = new[] { grid.Nu, grid.Nv },
             };
         }
@@ -991,17 +997,14 @@ public class PartingScorecard
             foreach (var (a, b) in traced) nearest = Math.Min(nearest, SegmentDistance(mid, a, b));
             away[i] = nearest;
 
-            if (bands.Count == 0) return;
-            bool within = false;
-            foreach (var band in bands)
-            {
-                var first = PartingBand.Closest(mid, band.First);
-                var second = PartingBand.Closest(mid, band.Second);
-                within |= first.Distance + second.Distance <= (1.15 * first.Point.DistanceTo(second.Point)) + 0.2;
-            }
-
-            outside[i] = !within;
+            outside[i] = bands.Count > 0 && !WithinRimWall(mid, bands);
         });
+
+        // The traced line by the same test. It was centred in the wall, so whatever of it this calls
+        // outside is the test and the bands, not the surface: the figure to read the realised one against.
+        double tracedOutside = bands.Count == 0
+            ? 0.0
+            : traced.Where(t => !WithinRimWall((t.P + t.Q) * 0.5, bands)).Sum(t => t.P.DistanceTo(t.Q));
 
         double length = lengths.Sum();
         var order = Enumerable.Range(0, realised.Count).OrderBy(i => away[i]).ToArray();
@@ -1031,7 +1034,20 @@ public class PartingScorecard
             ["pctOutsideRimWall"] = bands.Count == 0 || length <= 0.0
                 ? null
                 : R1(100.0 * Enumerable.Range(0, realised.Count).Where(i => outside[i]).Sum(i => lengths[i]) / length),
+            ["pctOfTracedOutsideRimWall"] = bands.Count == 0 || tracedLength <= 0.0 ? null : R1(100.0 * tracedOutside / tracedLength),
         };
+    }
+
+    private static bool WithinRimWall(Vector3 at, IReadOnlyList<PartingBand> bands)
+    {
+        foreach (var band in bands)
+        {
+            var first = PartingBand.Closest(at, band.First);
+            var second = PartingBand.Closest(at, band.Second);
+            if (first.Distance + second.Distance <= (1.15 * first.Point.DistanceTo(second.Point)) + 0.2) return true;
+        }
+
+        return false;
     }
 
     /// <summary>How far past edge-on a face of the body has to be before it counts as held: ten degrees.</summary>

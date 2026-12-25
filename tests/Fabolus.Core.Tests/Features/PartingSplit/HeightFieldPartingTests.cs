@@ -249,6 +249,33 @@ public class HeightFieldPartingTests
         parted.Sum(s => s.P.DistanceTo(s.Q)).Should().BeApproximately(2.0 * Math.PI * 10.0, 0.5);
     }
 
+    [Fact]
+    public void Solve_WithNoLineTolerance_PassesThroughTheLineItself()
+    {
+        // A great circle of a sphere, tipped thirty degrees out of the plane across the axis: it climbs
+        // and falls ten millimetres a turn, so a surface held only to the line's range within a cell is
+        // visibly off it, and one held to the nearest point is not.
+        var sphere = _engine.Generators.GenerateSphere(Vector3.Zero, 10.0, 48).Value;
+        double tip = 30.0 * Math.PI / 180.0;
+        var line = new PartingLine([Enumerable.Range(0, 96).Select(k =>
+        {
+            double t = 2.0 * Math.PI * k / 96;
+            return new Vector3(10.0 * Math.Cos(t), 10.0 * Math.Sin(t) * Math.Cos(tip), 10.0 * Math.Sin(t) * Math.Sin(tip));
+        })]);
+
+        double Worst(double? tolerance)
+        {
+            var grid = HeightFieldParting.Solve(
+                _engine, line, sphere, null, Vector3.UnitZ, HeightFieldOptions.Default with { LineToleranceMm = tolerance });
+            grid.IsSuccess.Should().BeTrue(grid.IsFailure ? grid.Error.Description : "");
+            return line.Loops[0].Max(p => Math.Abs(grid.Value.HeightAt(p.Dot(grid.Value.U), p.Dot(grid.Value.V)) - p.Z));
+        }
+
+        double exact = Worst(0.0), loose = Worst(null);
+        exact.Should().BeLessThan(0.05, "every corner of a cell the line crosses is at the line's own height");
+        loose.Should().BeGreaterThan(exact, "the loosest hold only keeps a node within the line's range in a cell");
+    }
+
     [Theory]
     [InlineData("ear.3mf")]
     [InlineData("nose.3mf")]

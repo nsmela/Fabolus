@@ -179,19 +179,22 @@ internal static class PartingScorecardReport
 
         md.AppendLine().AppendLine("## Height field: where the body is really parted").AppendLine();
         md.AppendLine("Every other sweep's flange starts at the traced line, so it parts the body on it. A height field parts the body");
-        md.AppendLine("where its surface meets the skin, which is the traced line only where the surface was held to it.").AppendLine();
-        Row(md, "body", "slope limit °", "held to the line", "cell mm", "parted along mm (traced mm)", "off the traced line: mean / p90 / max mm",
-            "% of its length past 1 mm", "% past 3 mm", "% outside the rim wall");
+        md.AppendLine("where its surface meets the skin, which is the traced line only where the surface was held to it. The rim wall");
+        md.AppendLine("is the strip between the rim's two creases, about a millimetre wide; the traced line's own figure beside it is");
+        md.AppendLine("what the test makes of a line known to be in the wall.").AppendLine();
+        Row(md, "body", "slope limit °", "held to the line (within mm)", "cell mm", "parted along mm (traced mm)", "off the traced line: mean / p90 / max mm",
+            "% of its length past 1 mm", "% past 3 mm", "% outside the rim wall (the traced line by the same test)");
         Rule(md, 9);
         foreach (var (body, card) in cards)
         {
             var field = card["sweeps"]?["HeightField"];
             if (field?["realisedLine"] is not { } parted) continue;
 
-            Row(md, body, F0(field["recipe"], "maxSlopeDeg"), Flag(field["recipe"], "holdLine") == false ? "no" : "yes", F2(field["recipe"], "cellMm"),
+            Row(md, body, F0(field["recipe"], "maxSlopeDeg"), Flag(field["recipe"], "holdLine") == false ? "no" : field["recipe"]?["lineToleranceMm"] is null ? "yes (its range in a cell)" : $"yes ({F2(field["recipe"], "lineToleranceMm")})", F2(field["recipe"], "cellMm"),
                 $"{F0(parted, "lengthMm")} ({F0(parted, "tracedLengthMm")})",
                 $"{F2(parted, "meanOffMm")} / {F2(parted, "p90OffMm")} / {F1(parted, "maxOffMm")}",
-                F1(parted, "pctPast1Mm"), F1(parted, "pctPast3Mm"), F1(parted, "pctOutsideRimWall"));
+                F1(parted, "pctPast1Mm"), F1(parted, "pctPast3Mm"),
+                $"{F1(parted, "pctOutsideRimWall")} ({F1(parted, "pctOfTracedOutsideRimWall")})");
         }
 
         md.AppendLine().AppendLine("## Cavity: the body's own skin a half holds the wrong way round").AppendLine();
