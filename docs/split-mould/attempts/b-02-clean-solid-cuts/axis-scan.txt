@@ -1,0 +1,96 @@
+=== ear: skins 9947 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 0 | 0.0 | 0 | 5 | 5 (0.0) | 3.0 / 6.5 | 0.0 | 0, 0, 25 | (-0.9977, 0.0476, 0.0477)
+  line alone, for a height field (Track C) | 0.0 | 0 | 0.0 | 0 | 5 | 5 (0.0) | 3.0 / 6.5 | 0.0 | 0, 0, 25 | (-0.9977, 0.0476, 0.0477)
+  line alone, for a loft (Track C) | 0.0 | 0 | 0.0 | 0 | 5 | 5 (0.0) | 3.0 / 6.5 | 0.0 | 0, 0, 25 | (-0.9977, 0.0476, 0.0477)
+  the direction the body was extruded along | 87.3 | 260 | 164.0 | 3017 | 5115 | 3959 (39.8) | 29.0 / 71.2 | 29.3 | 3, 131, 89 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 0.0 | 0 | 0.0 | 0 | 5 | 5 (0.0) | 3.0 / 6.5 | 0.0 | 0, 0, 25 | (-0.9977, 0.0476, 0.0477)
+  least hooked of all | 10.4 | 0 | 0.0 | 0 | 0 | 0 (0.0) | 5.4 / 9.2 | 0.0 | 0, 0, 26 | (-0.9747, 0.0081, 0.2233)
+  least skin on the wrong side | 0.0 | 0 | 0.0 | 0 | 5 | 5 (0.0) | 3.0 / 6.5 | 0.0 | 0, 0, 25 | (-0.9977, 0.0476, 0.0477)
+  least footprint undercut | 0.0 | 0 | 0.0 | 0 | 5 | 5 (0.0) | 3.0 / 6.5 | 0.0 | 0, 0, 25 | (-0.9977, 0.0476, 0.0477)
+  least of the sheet past 45° | 2.0 | 0 | 0.0 | 0 | 3 | 3 (0.0) | 2.9 / 6.8 | 0.0 | 0, 0, 24 | (-0.9955, 0.0476, 0.0825)
+  over the cone: hooked as parted 0 to 3959 mm², skin on the wrong side 0 to 3017 mm², footprint undercut 0 to 260 mm², directions with no skin on the wrong side and no footprint undercut: 243
+=== chin: skins 12112 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 0 | 18.2 | 4 | 206 | 199 (1.6) | 15.2 / 29.9 | 1.2 | 1, 14, 80 | (-0.0205, 0.8981, -0.4394)
+  line alone, for a height field (Track C) | 10.5 | 0 | 11.4 | 1 | 197 | 194 (1.6) | 13.9 / 26.9 | 0.9 | 0, 9, 81 | (-0.1500, 0.8239, -0.5466)
+  line alone, for a loft (Track C) | 8.0 | 0 | 16.2 | 1 | 197 | 193 (1.6) | 16.1 / 27.9 | 0.2 | 0, 11, 80 | (0.0855, 0.8518, -0.5168)
+  the direction the body was extruded along | 26.1 | 0 | 35.7 | 26 | 266 | 242 (2.0) | 2.1 / 46.2 | 10.8 | 3, 42, 85 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 28.5 | 0 | 5.1 | 5 | 163 | 152 (1.3) | 15.2 / 34.2 | 0.6 | 0, 63, 73 | (-0.2248, 0.5960, -0.7709)
+  least hooked of all | 42.4 | 0 | 10.7 | 7 | 143 | 134 (1.1) | 16.4 / 41.3 | 6.4 | 0, 79, 72 | (-0.0040, 0.3668, -0.9303)
+  least skin on the wrong side | 26.1 | 0 | 8.3 | 0 | 172 | 168 (1.4) | 16.3 / 33.8 | 0.8 | 0, 56, 76 | (0.0914, 0.6214, -0.7781)
+  least footprint undercut | 0.0 | 0 | 18.2 | 4 | 206 | 199 (1.6) | 15.2 / 29.9 | 1.2 | 1, 14, 80 | (-0.0205, 0.8981, -0.4394)
+  least of the sheet past 45° | 18.3 | 0 | 13.6 | 1 | 194 | 188 (1.6) | 16.4 / 29.6 | 0.0 | 0, 23, 80 | (0.1366, 0.7356, -0.6635)
+  over the cone: hooked as parted 134 to 1657 mm², skin on the wrong side 0 to 1405 mm², footprint undercut 0 to 60 mm², directions with no skin on the wrong side and no footprint undercut: 6
+=== eye: skins 3987 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 0 | 3.5 | 0 | 42 | 42 (1.1) | 9.3 / 14.7 | 0.0 | 0, 4, 64 | (0.0218, 0.9997, 0.0071)
+  line alone, for a height field (Track C) | 0.0 | 0 | 3.5 | 0 | 42 | 42 (1.1) | 9.3 / 14.7 | 0.0 | 0, 4, 64 | (0.0218, 0.9997, 0.0071)
+  line alone, for a loft (Track C) | 0.0 | 0 | 3.5 | 0 | 42 | 42 (1.1) | 9.3 / 14.7 | 0.0 | 0, 4, 64 | (0.0218, 0.9997, 0.0071)
+  the direction the body was extruded along | 1.3 | 0 | 3.5 | 2 | 43 | 39 (1.0) | 9.2 / 15.2 | 0.0 | 0, 4, 64 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 7.2 | 0 | 3.5 | 0 | 40 | 38 (0.9) | 8.4 / 14.7 | 0.0 | 0, 4, 65 | (0.1429, 0.9894, -0.0256)
+  least hooked of all | 22.3 | 0 | 3.5 | 0 | 31 | 31 (0.8) | 8.1 / 19.3 | 0.0 | 0, 8, 62 | (0.3816, 0.9177, -0.1108)
+  least skin on the wrong side | 0.0 | 0 | 3.5 | 0 | 42 | 42 (1.1) | 9.3 / 14.7 | 0.0 | 0, 4, 64 | (0.0218, 0.9997, 0.0071)
+  least footprint undercut | 0.0 | 0 | 3.5 | 0 | 42 | 42 (1.1) | 9.3 / 14.7 | 0.0 | 0, 4, 64 | (0.0218, 0.9997, 0.0071)
+  least of the sheet past 45° | 2.0 | 0 | 3.5 | 0 | 43 | 43 (1.1) | 9.6 / 15.5 | 0.0 | 0, 4, 62 | (0.0217, 0.9989, 0.0420)
+  over the cone: hooked as parted 31 to 128 mm², skin on the wrong side 0 to 53 mm², footprint undercut 0 to 4 mm², directions with no skin on the wrong side and no footprint undercut: 142
+=== test_bolus_standard: skins 31058 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 0 | 0.0 | 0 | 452 | 452 (1.5) | 5.2 / 9.7 | 0.0 | 0, 0, 35 | (0.0149, 0.9998, -0.0101)
+  line alone, for a height field (Track C) | 0.0 | 0 | 0.0 | 0 | 452 | 452 (1.5) | 5.2 / 9.7 | 0.0 | 0, 0, 35 | (0.0149, 0.9998, -0.0101)
+  line alone, for a loft (Track C) | 0.0 | 0 | 0.0 | 0 | 452 | 452 (1.5) | 5.2 / 9.7 | 0.0 | 0, 0, 35 | (0.0149, 0.9998, -0.0101)
+  the direction the body was extruded along | 1.0 | 0 | 0.0 | 0 | 444 | 444 (1.4) | 5.3 / 10.3 | 0.0 | 0, 0, 36 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 12.8 | 0 | 0.0 | 0 | 103 | 103 (0.3) | 6.1 / 13.9 | 0.0 | 0, 0, 37 | (-0.1561, 0.9759, -0.1523)
+  least hooked of all | 15.2 | 0 | 0.0 | 0 | 96 | 96 (0.3) | 6.7 / 14.8 | 0.0 | 0, 0, 42 | (-0.2316, 0.9678, -0.0983)
+  least skin on the wrong side | 0.0 | 0 | 0.0 | 0 | 452 | 452 (1.5) | 5.2 / 9.7 | 0.0 | 0, 0, 35 | (0.0149, 0.9998, -0.0101)
+  least footprint undercut | 0.0 | 0 | 0.0 | 0 | 452 | 452 (1.5) | 5.2 / 9.7 | 0.0 | 0, 0, 35 | (0.0149, 0.9998, -0.0101)
+  least of the sheet past 45° | 2.0 | 0 | 0.0 | 0 | 469 | 469 (1.5) | 5.2 / 10.1 | 0.0 | 0, 0, 37 | (0.0149, 0.9996, 0.0248)
+  over the cone: hooked as parted 96 to 1149 mm², skin on the wrong side 0 to 2 mm², footprint undercut 0 to 0 mm², directions with no skin on the wrong side and no footprint undercut: 237
+=== larynx_small: skins 11454 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 8 | 22.5 | 75 | 327 | 331 (2.9) | 23.0 / 36.1 | 1.4 | 0, 92, 88 | (0.2186, 0.9735, -0.0678)
+  line alone, for a height field (Track C) | 12.6 | 24 | 24.7 | 278 | 464 | 484 (4.2) | 19.9 / 34.8 | 1.6 | 0, 75, 85 | (0.4145, 0.8998, -0.1363)
+  line alone, for a loft (Track C) | 5.3 | 16 | 25.8 | 78 | 314 | 285 (2.5) | 22.4 / 36.0 | 2.0 | 0, 86, 83 | (0.2352, 0.9717, 0.0234)
+  the direction the body was extruded along | 13.2 | 20 | 65.3 | 95 | 385 | 410 (3.6) | 23.8 / 42.8 | 5.6 | 1, 108, 83 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 6.6 | 8 | 30.9 | 67 | 290 | 230 (2.0) | 22.8 / 37.5 | 2.9 | 0, 97, 82 | (0.1565, 0.9872, 0.0291)
+  least hooked of all | 6.6 | 8 | 30.9 | 67 | 290 | 230 (2.0) | 22.8 / 37.5 | 2.9 | 0, 97, 82 | (0.1565, 0.9872, 0.0291)
+  least skin on the wrong side | 43.4 | 12 | 88.1 | 55 | 656 | 638 (5.6) | 18.9 / 48.0 | 13.9 | 1, 152, 86 | (-0.0899, 0.7179, -0.6903)
+  least footprint undercut | 14.3 | 0 | 26.6 | 61 | 340 | 357 (3.1) | 23.0 / 39.5 | 4.5 | 1, 107, 77 | (0.1383, 0.9432, -0.3021)
+  least of the sheet past 45° | 44.6 | 292 | 98.8 | 1677 | 2085 | 1030 (9.0) | 6.5 / 27.5 | 0.4 | 2, 119, 86 | (-0.5269, 0.8499, -0.0061)
+  over the cone: hooked as parted 230 to 2525 mm², skin on the wrong side 55 to 1689 mm², footprint undercut 0 to 292 mm², directions with no skin on the wrong side and no footprint undercut: 0
+=== larynx_large: skins 40230 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 76 | 228.9 | 1198 | 2855 | 2757 (6.9) | 16.1 / 45.8 | 10.6 | 9, 202, 86 | (-0.0167, 0.9274, -0.3736)
+  line alone, for a height field (Track C) | 17.9 | 240 | 144.5 | 1995 | 2663 | 1978 (4.9) | 16.3 / 40.3 | 7.4 | 1, 184, 86 | (-0.2854, 0.9335, -0.2170)
+  line alone, for a loft (Track C) | 14.6 | 152 | 180.3 | 1653 | 2577 | 2186 (5.4) | 16.3 / 40.2 | 7.2 | 1, 190, 89 | (-0.2109, 0.9542, -0.2123)
+  the direction the body was extruded along | 22.0 | 24 | 197.8 | 331 | 2533 | 2284 (5.7) | 16.5 / 41.8 | 7.3 | 3, 220, 84 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 20.6 | 208 | 148.4 | 1932 | 2532 | 1704 (4.2) | 17.1 / 39.6 | 7.2 | 1, 210, 85 | (-0.2838, 0.9492, -0.1363)
+  least hooked of all | 26.6 | 304 | 103.9 | 2397 | 3097 | 1653 (4.1) | 18.4 / 43.2 | 8.8 | 2, 230, 88 | (-0.3782, 0.9213, -0.0901)
+  least skin on the wrong side | 38.5 | 12 | 171.3 | 180 | 2024 | 1982 (4.9) | 14.1 / 33.3 | 3.4 | 2, 230, 89 | (-0.0524, 0.9572, 0.2848)
+  least footprint undercut | 38.5 | 12 | 171.3 | 180 | 2024 | 1982 (4.9) | 14.1 / 33.3 | 3.4 | 2, 230, 89 | (-0.0524, 0.9572, 0.2848)
+  least of the sheet past 45° | 29.0 | 44 | 156.2 | 466 | 2165 | 1906 (4.7) | 15.0 / 37.1 | 2.6 | 2, 224, 88 | (-0.1335, 0.9850, 0.1093)
+  over the cone: hooked as parted 1653 to 6511 mm², skin on the wrong side 180 to 6528 mm², footprint undercut 12 to 1024 mm², directions with no skin on the wrong side and no footprint undercut: 0
+=== nose: skins 5257 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 9.5 / 20.1 | 0.0 | 0, 0, 44 | (-0.0635, 0.9970, -0.0453)
+  line alone, for a height field (Track C) | 0.0 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 9.5 / 20.1 | 0.0 | 0, 0, 44 | (-0.0635, 0.9970, -0.0453)
+  line alone, for a loft (Track C) | 0.0 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 9.5 / 20.1 | 0.0 | 0, 0, 44 | (-0.0635, 0.9970, -0.0453)
+  the direction the body was extruded along | 4.5 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 10.2 / 19.0 | 0.0 | 0, 4, 47 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 0.0 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 9.5 / 20.1 | 0.0 | 0, 0, 44 | (-0.0635, 0.9970, -0.0453)
+  least hooked of all | 7.2 | 0 | 0.0 | 0 | 1 | 1 (0.0) | 11.2 / 20.6 | 0.0 | 0, 0, 45 | (0.0582, 0.9953, -0.0779)
+  least skin on the wrong side | 0.0 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 9.5 / 20.1 | 0.0 | 0, 0, 44 | (-0.0635, 0.9970, -0.0453)
+  least footprint undercut | 0.0 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 9.5 / 20.1 | 0.0 | 0, 0, 44 | (-0.0635, 0.9970, -0.0453)
+  least of the sheet past 45° | 2.0 | 0 | 0.0 | 0 | 2 | 2 (0.0) | 9.5 / 19.7 | 0.0 | 0, 2, 46 | (-0.0634, 0.9979, -0.0104)
+  over the cone: hooked as parted 1 to 901 mm², skin on the wrong side 0 to 437 mm², footprint undercut 0 to 28 mm², directions with no skin on the wrong side and no footprint undercut: 190
+=== scalp: skins 39936 mm², 244 directions within 45° of the fitted normal, 2.0 mm grid
+  direction | off fitted ° | footprint undercut mm² | line off sheet mm | skin on wrong side mm² | hooked by the line mm² | hooked as parted mm² (%) | sheet median / p90 ° | % past 45° | line: crossings+overlaps, steep mm, steepest ° | axis
+  line's fitted normal (the recipe today) | 0.0 | 0 | 0.0 | 0 | 243 | 243 (0.6) | 21.7 / 33.8 | 3.0 | 0, 76, 59 | (-0.0002, 0.9976, 0.0693)
+  line alone, for a height field (Track C) | 9.6 | 0 | 0.0 | 1 | 242 | 241 (0.6) | 19.1 / 38.4 | 0.1 | 0, 20, 50 | (-0.0220, 0.9723, 0.2329)
+  line alone, for a loft (Track C) | 9.6 | 0 | 0.0 | 1 | 242 | 241 (0.6) | 19.1 / 38.4 | 0.1 | 0, 20, 50 | (-0.0220, 0.9723, 0.2329)
+  the direction the body was extruded along | 4.0 | 0 | 3.2 | 0 | 247 | 247 (0.6) | 21.7 / 35.3 | 4.3 | 0, 80, 63 | (0.0000, 1.0000, 0.0000)
+  skins: least hooked, then wrong side, then steep, then nearest | 5.3 | 0 | 0.8 | 0 | 242 | 240 (0.6) | 19.6 / 35.5 | 0.6 | 0, 65, 58 | (0.0731, 0.9895, 0.1250)
+  least hooked of all | 16.7 | 0 | 0.0 | 1 | 234 | 233 (0.6) | 16.9 / 39.4 | 5.6 | 0, 132, 56 | (-0.0239, 0.9358, 0.3518)
+  least skin on the wrong side | 0.0 | 0 | 0.0 | 0 | 243 | 243 (0.6) | 21.7 / 33.8 | 3.0 | 0, 76, 59 | (-0.0002, 0.9976, 0.0693)
+  least footprint undercut | 0.0 | 0 | 0.0 | 0 | 243 | 243 (0.6) | 21.7 / 33.8 | 3.0 | 0, 76, 59 | (-0.0002, 0.9976, 0.0693)
+  least of the sheet past 45° | 10.4 | 0 | 0.0 | 0 | 243 | 243 (0.6) | 18.9 / 38.3 | 0.0 | 0, 24, 49 | (-0.0390, 0.9689, 0.2443)
+  over the cone: hooked as parted 233 to 6539 mm², skin on the wrong side 0 to 7009 mm², footprint undercut 0 to 988 mm², directions with no skin on the wrong side and no footprint undercut: 35

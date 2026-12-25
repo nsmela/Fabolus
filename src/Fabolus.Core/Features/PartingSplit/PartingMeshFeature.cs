@@ -1119,6 +1119,16 @@ public sealed class PartingMeshFeature
         if (lineResult.IsFailure)
             return lineResult.Error;
 
+        if (meshParameters.SplitMethod == PartingSplitMethod.SideSolid)
+        {
+            var sided = SplitBySideSolid(mould, lineResult.Value, meshParameters);
+            if (sided.IsFailure) return sided.Error;
+
+            var both = Combine([sided.Value.Positive, sided.Value.Negative]);
+            if (both.IsFailure) return both.Error;
+            return new PartingCut(both.Value, sided.Value.Report);
+        }
+
         if (meshParameters.SplitMethod == PartingSplitMethod.ShiftedHalfSpaces)
         {
             var resolvedCut = ResolveAxis(lineResult.Value, meshParameters);
@@ -1366,6 +1376,105 @@ public sealed class PartingMeshFeature
         return new VerifiedParting(pieces[0], pieces[1], report.Value);
     }
 
+    /// <summary>
+    /// The closed solid lying on one side of the parting surface, for the sweeps whose surface is the
+    /// boundary of one. Only <see cref="PartingMeshSweep.SkinBisector"/> is: its surface is a level set,
+    /// and the level set is meshed as the solid where the field is negative, clipped to a box round the
+    /// mould. The other sweeps build an open sheet and have no such solid to offer.
+    /// </summary>
+    public Result<IMesh> GenerateSideSolid(MouldMesh mould, BodyMesh body, PartingLine partingLine, PartingMeshParameters parameters)
+    {
+        if (mould is null || body is null || parameters is null) return MeshErrors.NullSource;
+        if (partingLine is null || !partingLine.IsValid) return MeshErrors.InvalidPartingLine;
+        if (parameters.Sweep != PartingMeshSweep.SkinBisector) return PartingSplitErrors.NoSideSolid(parameters.Sweep);
+
+        var solid = SkinBisector.Solid(_engine, partingLine, body.Mesh, mould.Mesh);
+        return solid.IsFailure ? solid.Error : Result.Success(solid.Value.Solid);
+    }
+
+    /// <summary>
+    /// <see cref="PartingSplitMethod.SideSolid"/> from a committed line: resolves the axis, builds the
+    /// solid and splits with it.
+    /// </summary>
+    public Result<VerifiedParting> SplitBySideSolid(
+        MouldMesh mould, PartingLine partingLine, PartingMeshParameters parameters)
+    {
+        var resolved = ResolveAxis(partingLine, parameters);
+        if (resolved.IsFailure) return resolved.Error;
+
+        var body = GetBodyMesh(mould);
+        if (body.IsFailure) return body.Error;
+
+        var solid = GenerateSideSolid(mould, body.Value, partingLine, resolved.Value);
+        if (solid.IsFailure) return solid.Error;
+
+        return SplitBySideSolid(mould, solid.Value, body.Value, resolved.Value);
+    }
+
+    /// <summary>
+    /// Splits <paramref name="mould"/> with a solid covering one side of the parting surface: one half
+    /// is the mould less the solid, the other the part of the mould inside it. Nothing is thickened and
+    /// nothing has to sever.
+    ///
+    /// <para>
+    /// Under <see cref="PartingSplitVerification.Checked"/> the solid is the cutter, and every refusal
+    /// is asked of it as it is asked of a thickened flange: it has to be a clean closed solid that does
+    /// not cross itself before it is used; the cut has to leave exactly two pieces of substance and no
+    /// slivers, each closed and manifold; the pieces have to add up to the mould, with nothing set
+    /// aside for a kerf because this cut removes no material; and the mould has to be unchanged away
+    /// from the solid's surface. The seal has nothing to be asked: that check is for an open sheet
+    /// whose inner edge can come out of the body and leave a bridge, and a closed solid has no edge.
+    /// The two warnings are measured as before, the turned-over area on the part of the solid's own
+    /// surface that lies in the mould's material.
+    /// </para>
+    /// </summary>
+    /// <param name="parameters">Resolved - see <see cref="ResolveAxis"/>.</param>
+    public Result<VerifiedParting> SplitBySideSolid(
+        MouldMesh mould, IMesh sideSolid, BodyMesh body, PartingMeshParameters parameters)
+    {
+        if (mould is null || sideSolid is null || body is null || parameters is null) return MeshErrors.NullSource;
+        if (parameters.Axis == Vector3.Zero) return MeshErrors.InvalidPullDirection;
+
+        bool check = parameters.Verification == PartingSplitVerification.Checked;
+        var verifier = new PartingSplitVerifier(_engine, _parting);
+        if (check)
+        {
+            var admitted = verifier.CheckCutter(sideSolid);
+            if (admitted.IsFailure) return admitted.Error;
+        }
+
+        var outside = _engine.Booleans.Subtract(mould.Mesh, sideSolid);
+        if (outside.IsFailure) return outside.Error;
+        var inside = _engine.Booleans.Intersect(mould.Mesh, sideSolid);
+        if (inside.IsFailure) return inside.Error;
+
+        // A solid that misses the mould, or swallows it, leaves one of the two empty.
+        if (outside.Value.IsEmpty || inside.Value.IsEmpty) return MeshErrors.SplitProducedSinglePiece;
+
+        if (!check)
+        {
+            return PartingPieces.IsSpeck(outside.Value) || PartingPieces.IsSpeck(inside.Value)
+                ? MeshErrors.SplitProducedSinglePiece
+                : new VerifiedParting(outside.Value, inside.Value, PartingSplitReport.Unchecked);
+        }
+
+        var components = new List<IMesh>();
+        foreach (var half in new[] { outside.Value, inside.Value })
+        {
+            var separated = _engine.Evaluators.SeparateComponents(half);
+            if (separated.IsFailure) return separated.Error;
+            components.AddRange(separated.Value);
+        }
+
+        var report = verifier.CheckPieces(
+            mould, body, sideSolid, sideSolid, components, parameters.Axis.Normalize(), kerfMm3: 0.0);
+        if (report.IsFailure) return report.Error;
+
+        // Exactly two by now, biggest first, as SplitVerified names them.
+        var pieces = PartingPieces.Substantial(components);
+        return new VerifiedParting(pieces[0], pieces[1], report.Value);
+    }
+
     /// <summary>How many times <see cref="CutClear"/> re-cuts after moving the flange off its specks.</summary>
     private const int SpeckPasses = 3;
 
@@ -1496,6 +1605,14 @@ public sealed class PartingMeshFeature
         // two different directions, and sorting the pieces by the wrong one puts both on one side.
         var resolved = ResolveAxis(lineResult.Value, meshParameters);
         if (resolved.IsFailure) return resolved.Error;
+
+        if (resolved.Value.SplitMethod == PartingSplitMethod.SideSolid)
+        {
+            var sided = SplitBySideSolid(mould, lineResult.Value, resolved.Value);
+            if (sided.IsFailure) return sided.Error;
+
+            return (sided.Value.Positive, sided.Value.Negative);
+        }
 
         if (resolved.Value.SplitMethod == PartingSplitMethod.ShiftedHalfSpaces)
         {
@@ -1836,6 +1953,28 @@ public enum PartingSplitMethod
     /// </para>
     /// </summary>
     SubtractOnly,
+
+    /// <summary>
+    /// Take each half directly from the closed solid the parting surface is the boundary of: the
+    /// mould's difference from it and the mould's intersection with it. The surface is not stripped to
+    /// a sheet and not thickened, so neither of the two steps that put the faults into the bisector's
+    /// cutter is taken. See <see cref="PartingMeshFeature.SplitBySideSolid(MouldMesh, IMesh, BodyMesh, PartingMeshParameters)"/>
+    /// for what the checks mean here.
+    ///
+    /// <para>
+    /// The halves share the parting surface exactly: there is no kerf and no gap. That is the difference
+    /// from <see cref="ShiftedHalfSpaces"/>, which shifts its tool to open one and needs a surface it
+    /// can sweep along the axis. Measured on GeometryEngine across all eight saved moulds, the two
+    /// booleans against one clean solid return closed, manifold halves whose volumes add up to the
+    /// mould's exactly.
+    /// </para>
+    ///
+    /// <para>
+    /// Only for a sweep whose surface bounds a solid, which today is
+    /// <see cref="PartingMeshSweep.SkinBisector"/>; any other is refused.
+    /// </para>
+    /// </summary>
+    SideSolid,
 }
 
 /// <summary>

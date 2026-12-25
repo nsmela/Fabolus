@@ -60,8 +60,29 @@ public class PartingScorecard
 
     private static readonly double[] TiltsDeg = [30.0, 60.0, 90.0];
 
-    private static readonly PartingMeshSweep[] Sweeps =
-        [PartingMeshSweep.MouldLoft, PartingMeshSweep.SurfaceSweep, PartingMeshSweep.SkinBisector, PartingMeshSweep.HeightField];
+    /// <summary>
+    /// A row of the scorecard: a sweep and, where it is not cut the way the first three are, what the
+    /// recipe changes. The first three are the baseline's rows and are scored exactly as they were; a
+    /// new way of cutting a sweep is a new row under a name of its own, never a change to one of them.
+    /// </summary>
+    private sealed record Variant(
+        string Name, PartingMeshSweep Sweep, Func<PartingMeshParameters, PartingMeshParameters>? Adjust = null)
+    {
+        public PartingMeshParameters Recipe => Adjust is null ? MeshRecipe(Sweep) : Adjust(MeshRecipe(Sweep));
+    }
+
+    private static readonly Variant[] Variants =
+    [
+        new("MouldLoft", PartingMeshSweep.MouldLoft),
+        new("SurfaceSweep", PartingMeshSweep.SurfaceSweep),
+        new("SkinBisector", PartingMeshSweep.SkinBisector),
+
+        // The bisector cut with the solid its level set already is: no sheet stripped from it, no slab.
+        new("SkinBisectorSolid", PartingMeshSweep.SkinBisector, p => p with { SplitMethod = PartingSplitMethod.SideSolid }),
+
+        // One height per point of the footprint, cut a half at a time. Its recipe is in MeshRecipe.
+        new("HeightField", PartingMeshSweep.HeightField),
+    ];
 
     /// <summary>
     /// The height-field sweep's settings, as this run scores it. FABOLUS_HEIGHTFIELD_CELL,
@@ -414,13 +435,13 @@ public class PartingScorecard
         var tiles = new List<Tile>();
         string? onlySweep = Environment.GetEnvironmentVariable("FABOLUS_SCORECARD_SWEEP");
 
-        foreach (var sweep in Sweeps)
+        foreach (var sweep in Variants)
         {
-            if (!string.IsNullOrWhiteSpace(onlySweep) && !sweep.ToString().Equals(onlySweep, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(onlySweep) && !sweep.Name.Equals(onlySweep, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             var result = new Dictionary<string, object?>();
-            sweeps[sweep.ToString()] = result;
+            sweeps[sweep.Name] = result;
             try
             {
                 ScoreSweep(sweep, mould, body, line, bands, bodyIndex, mouldIndex, result, tiles, directory, id);
@@ -428,7 +449,7 @@ public class PartingScorecard
             catch (Exception e)
             {
                 result["threw"] = $"{e.GetType().Name}: {e.Message}";
-                _out.WriteLine($"  {sweep}: threw {e}");
+                _out.WriteLine($"  {sweep.Name}: threw {e}");
             }
         }
 
@@ -645,20 +666,30 @@ public class PartingScorecard
     // ==================================================================== one sweep
 
     private void ScoreSweep(
-        PartingMeshSweep sweep, MouldMesh mould, BodyMesh body, PartingLine line, IReadOnlyList<PartingBand> bands,
+        Variant variant, MouldMesh mould, BodyMesh body, PartingLine line, IReadOnlyList<PartingBand> bands,
         global::GeometryEngine.Core.Geometry.ISpatialIndex bodyIndex,
         global::GeometryEngine.Core.Geometry.ISpatialIndex mouldIndex,
         Dictionary<string, object?> result, List<Tile> tiles, string? directory, string id)
     {
-        var resolved = PartingMeshFeature.ResolveAxis(line, MeshRecipe(sweep)).Value;
+        string sweep = variant.Name;
+        bool sideSolid = variant.Recipe.SplitMethod == PartingSplitMethod.SideSolid;
+        bool heightField = variant.Sweep == PartingMeshSweep.HeightField;
+        var resolved = PartingMeshFeature.ResolveAxis(line, variant.Recipe).Value;
         var axis = resolved.Axis.Normalize();
         var (u, v) = Frame(axis);
 
         var clock = Stopwatch.StartNew();
         var contour = _sut.GenerateOuterContour(mould, resolved);
-        BasicResults.Result<IMesh> built = contour.IsFailure
-            ? contour.Error
-            : _sut.GenerateFlangeSurface(line, contour.Value, resolved, body);
+        BasicResults.Result<IMesh> built;
+        if (contour.IsFailure)
+        {
+            built = contour.Error;
+        }
+        else
+        {
+            built = _sut.GenerateFlangeSurface(line, contour.Value, resolved, body);
+        }
+
         result["surfaceMs"] = clock.ElapsedMilliseconds;
 
         if (built.IsFailure)
@@ -706,7 +737,7 @@ public class PartingScorecard
         // A height field has no inner edge to inspect: it carries on through the body to the far side.
         // A bridge across the parting, which is what a breached seal leaves, is a mould that did not
         // come apart, and the piece count below catches that.
-        if (sweep == PartingMeshSweep.HeightField)
+        if (heightField)
         {
             result["seal"] = new Dictionary<string, object?>
             {
@@ -725,7 +756,7 @@ public class PartingScorecard
                     ["worstOutsideMm"] = R(seal.Value.Count == 0 ? 0.0 : Math.Max(0.0, seal.Value.Max(p => p.SignedDistance))),
                     // The inspection finds the rim by the line's footprint, and the bisector has no rim of
                     // that kind - see PartingSplitViewModel, which does not show it for that sweep either.
-                    ["applies"] = sweep != PartingMeshSweep.SkinBisector,
+                    ["applies"] = variant.Sweep != PartingMeshSweep.SkinBisector,
                 };
         }
 
@@ -733,7 +764,7 @@ public class PartingScorecard
         // Only a height field can part the body anywhere but on the line it was given: every other
         // flange starts at the line. So this is asked of that sweep alone.
         IReadOnlyList<(Vector3 P, Vector3 Q)> realised = [];
-        if (sweep == PartingMeshSweep.HeightField)
+        if (heightField)
         {
             var grid = HeightFieldParting.Read(surface, axis).Value;
             realised = HeightFieldParting.RealisedLine(grid, body.Mesh);
@@ -766,7 +797,11 @@ public class PartingScorecard
 
         // ---------------------------------------------------------------- cutter
         clock.Restart();
-        var cutterResult = _sut.ExtrudeFlange(surface, resolved);
+        // For a split by the two sides of a solid, that solid is what stands where the cutter does: it
+        // is the tool the booleans are given, and the refusals are asked of it.
+        var cutterResult = sideSolid
+            ? _sut.GenerateSideSolid(mould, body, line, resolved)
+            : _sut.ExtrudeFlange(surface, resolved);
         if (cutterResult.IsFailure)
         {
             result["outcome"] = "cutter failed: " + cutterResult.Error.Description;
@@ -788,7 +823,7 @@ public class PartingScorecard
 
         // ---------------------------------------------------------------- the cut, as the app commits it
         IReadOnlyList<IMesh> components;
-        if (sweep == PartingMeshSweep.HeightField)
+        if (heightField)
         {
             // Each half straight from a boolean against its own tool. The cutter above is the kerf
             // between the two tools' faces, so the volume and unchanged-surface gates below read the
@@ -818,17 +853,34 @@ public class PartingScorecard
             components = _engine.Evaluators.SeparateComponents(first.Value).Value;
         }
 
+        double mouldVolume = PartingPieces.Volume(mould.Mesh);
+        double kerfVolume;
+        if (sideSolid)
+        {
+            // The other half is the part of the mould inside the solid, and nothing is removed.
+            var inside = _engine.Booleans.Intersect(mould.Mesh, cutter);
+            if (inside.IsFailure)
+            {
+                result["outcome"] = "intersect failed: " + inside.Error.Description;
+                return;
+            }
+
+            components = [.. components, .. _engine.Evaluators.SeparateComponents(inside.Value).Value];
+            kerfVolume = 0.0;
+        }
+        else
+        {
+            var kerf = _engine.Booleans.Intersect(mould.Mesh, cutter);
+            kerfVolume = kerf.IsSuccess ? PartingPieces.Volume(kerf.Value) : double.NaN;
+        }
+
         int specksFirst = components.Count(PartingPieces.IsSpeck);
         int firstComponents = components.Count;
-
-        double mouldVolume = PartingPieces.Volume(mould.Mesh);
-        var kerf = _engine.Booleans.Intersect(mould.Mesh, cutter);
-        double kerfVolume = kerf.IsSuccess ? PartingPieces.Volume(kerf.Value) : double.NaN;
         double firstSum = components.Sum(PartingPieces.Volume);
 
         // CutMould's own correction, run only where it would run: specks beside two real pieces.
         int specksFinal = specksFirst;
-        if (sweep != PartingMeshSweep.HeightField && specksFirst > 0 && PartingPieces.Substantial(components).Count >= 2)
+        if (!heightField && !sideSolid && specksFirst > 0 && PartingPieces.Substantial(components).Count >= 2)
         {
             var cleared = _sut.CutClear(mould, surface, body, resolved);
             if (cleared.IsSuccess)
@@ -912,7 +964,7 @@ public class PartingScorecard
         // ---------------------------------------------------------------- what Apply really returns
         // Everything above follows the stages the view shows. This is the one call Apply Split makes,
         // from the recipe alone, so what it says is what a user is handed.
-        var applied = _sut.CutMouldReporting(mould, LineRecipe, MeshRecipe(sweep));
+        var applied = _sut.CutMouldReporting(mould, LineRecipe, variant.Recipe);
         result["applied"] = applied.IsFailure
             ? new Dictionary<string, object?>
             {

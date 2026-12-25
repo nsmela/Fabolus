@@ -82,6 +82,29 @@ public static class SkinBisector
         double cellMm = DefaultCellMm,
         double skinMarginMm = DefaultSkinMarginMm)
     {
+        var solid = Solid(engine, line, body, mould, cellMm, skinMarginMm);
+        if (solid.IsFailure) return solid.Error;
+
+        var bodyIndex = engine.Spatial.IndexFor(body);
+        if (bodyIndex.IsFailure) return bodyIndex.Error;
+
+        return Surface(engine, solid.Value.Solid, solid.Value.Min, solid.Value.Max, bodyIndex.Value, innerBleedMm);
+    }
+
+    /// <summary>
+    /// One side of the bisector as the closed solid the level set returns, clipped to the box the
+    /// field was meshed over, before <see cref="Build"/> strips it down to an open sheet. Here so the
+    /// stages can be measured apart: which faults the level set hands over, and which the stripping
+    /// and the thickening add.
+    /// </summary>
+    internal static Result<(IMesh Solid, Vector3 Min, Vector3 Max)> Solid(
+        IGeometryEngine engine,
+        PartingLine line,
+        IMesh body,
+        IMesh? mould,
+        double cellMm = DefaultCellMm,
+        double skinMarginMm = DefaultSkinMarginMm)
+    {
         if (engine is null || body is null) return MeshErrors.NullSource;
         if (body.IsEmpty) return MeshErrors.InvalidMesh;
         if (line is null || !line.IsValid) return MeshErrors.InvalidPartingLine;
@@ -114,10 +137,7 @@ public static class SkinBisector
         var solid = engine.Generators.GenerateLevelSet(new LevelSetSpec(field.Evaluate, min, max, cell, Name: "skin bisector"));
         if (solid.IsFailure) return solid.Error;
 
-        var bodyIndex = engine.Spatial.IndexFor(body);
-        if (bodyIndex.IsFailure) return bodyIndex.Error;
-
-        return Surface(engine, solid.Value, min, max, bodyIndex.Value, innerBleedMm);
+        return (solid.Value, min, max);
     }
 
     /// <summary>
@@ -132,7 +152,7 @@ public static class SkinBisector
     /// jumps from one skin to the other and the faces between are never marked.
     /// </para>
     /// </summary>
-    private static Result<(IMesh A, IMesh B)> Skins(IGeometryEngine engine, IMesh body, PartingLine line, double marginMm)
+    internal static Result<(IMesh A, IMesh B)> Skins(IGeometryEngine engine, IMesh body, PartingLine line, double marginMm)
     {
         var vs = body.Vertices;
         var ts = body.Triangles;
@@ -353,7 +373,7 @@ public static class SkinBisector
     /// The level set's boundary less the faces on the box it was clipped to, and less the faces
     /// deeper inside the body than the bleed.
     /// </summary>
-    private static Result<IMesh> Surface(
+    internal static Result<IMesh> Surface(
         IGeometryEngine engine, IMesh solid, Vector3 min, Vector3 max, ISpatialIndex body, double innerBleedMm)
     {
         var vs = solid.Vertices;
