@@ -79,11 +79,14 @@ public class PartingScorecard
         Setting("FABOLUS_HEIGHTFIELD_LINE_TOLERANCE", -1.0) is var tolerance && tolerance < 0.0 ? null : tolerance;
 
     /// <summary>
-    /// Which axis the height field is built on: the one chosen for a height field (the default), "loft"
-    /// for the one chosen for the loft, "fitted" for the line's own best-fit normal. FABOLUS_HEIGHTFIELD_AXIS.
+    /// Which axis the height field is built on: "fitted" for the line's own best-fit normal (the
+    /// default), "field" for the one chosen for a height field, "loft" for the one chosen for the loft.
+    /// FABOLUS_HEIGHTFIELD_AXIS overrides it for a scratch run.
     /// </summary>
     private static string HeightFieldAxis =>
-        Environment.GetEnvironmentVariable("FABOLUS_HEIGHTFIELD_AXIS")?.Trim().ToLowerInvariant() ?? "";
+        Environment.GetEnvironmentVariable("FABOLUS_HEIGHTFIELD_AXIS")?.Trim().ToLowerInvariant() is { Length: > 0 } named
+            ? named
+            : "fitted";
 
     private static double Setting(string name, double fallback) =>
         double.TryParse(Environment.GetEnvironmentVariable(name), System.Globalization.NumberStyles.Float,
@@ -116,15 +119,16 @@ public class PartingScorecard
 
     private static PartingMeshParameters MeshRecipe(PartingMeshSweep sweep) => PartingMeshParameters.Default with
     {
-        // The axis is chosen for the surface that is going to be built on it. A height field has no
-        // centre to double back about, so it is not asked to avoid that; what it cannot have is two
-        // stretches of line over one place.
+        // The axis is chosen for the surface that is going to be built on it. The loft and the other
+        // swept flanges take the direction the line's footprint is simplest from. The height field
+        // stays on the line's own best-fit normal: attempt a-04 put it on the axis chosen for it, and
+        // on the one chosen for the loft, and it was steeper on both and further off the traced line.
         AxisSource = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "fitted"
             ? PartingMeshAxisSource.PartingLine
             : PartingMeshAxisSource.LineFootprint,
         AxisFit = PartingAxisOptions.Default with
         {
-            Objective = sweep == PartingMeshSweep.HeightField && HeightFieldAxis != "loft"
+            Objective = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "field"
                 ? PartingAxisObjective.HeightField
                 : PartingAxisObjective.Loft,
         },
@@ -749,7 +753,7 @@ public class PartingScorecard
             result["axis"] = new Dictionary<string, object?>
             {
                 ["direction"] = new[] { R(axis.X), R(axis.Y), R(axis.Z) },
-                ["chosenFor"] = HeightFieldAxis switch { "fitted" => "the line's plane", "loft" => "the loft", _ => "a height field" },
+                ["chosenFor"] = HeightFieldAxis switch { "field" => "a height field", "loft" => "the loft", _ => "the line's plane" },
                 ["offFittedDeg"] = R1(along.TiltDeg),
                 ["footprintCrossings"] = along.FootprintCrossings,
                 ["footprintOverlaps"] = along.FootprintOverlaps,

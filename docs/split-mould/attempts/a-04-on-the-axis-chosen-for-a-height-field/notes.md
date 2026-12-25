@@ -57,8 +57,8 @@ Why length of line past 45° does not predict this surface. On scalp the steep a
 falls away from the crests and troughs of the line as steeply as the line climbs between them; a loft
 leaves the line level and is steep only where the line climbs. So the height field's slope follows how far
 the line ranges in height, which the fitted normal already minimises, and tilting away from it adds slope
-everywhere to remove it from a few stretches. This is also what the loft does better on a gentle body, and
-the next thing worth trying (below).
+everywhere to remove it from a few stretches. This is also what the loft does better on a gentle body. Making the
+height field leave the line the same way was tried next (below) and does not work.
 
 The loft, on C's recipe, in the same run (baseline → now): chin WARN → PASS (6.9 → 5.2% past 45°),
 larynx_small REFUSE → PASS (15.7 → 13.7%), scalp PASS (9.5 → 1.4%), larynx_large REFUSE (cutter crosses
@@ -99,10 +99,38 @@ The two patches are in `patches/` here, not in the tree; no GeometryEngine depen
 - `PartingAxisObjective.HeightField` as it stands does not help a height field. That is C's code and stays
   as C left it; the finding is for whoever integrates.
 
+## Tried after the run: cones on the line (not kept)
+
+The reasoning above suggests a height field that leaves the line as a loft does: keep every node outside
+the body and clear of the rim under the cones of a chosen slope opening upward from every point of the
+line and over the ones opening downward, and let the membrane settle inside them
+(`patches/outward-cones.patch`, with its unit test). Probe, all eight bodies, the fitted axis, % past 45°:
+
+| body | a-01 | cones at 30° | cones at 20° |
+|---|---|---|---|
+| chin | 8.4 | 15.1 | 8.7 |
+| ear | 0.1 | 0.1 | 0.1 |
+| eye | 2.1 | 3.9 | 3.4 |
+| larynx_large | 33.1 | 35.9 | 32.8 |
+| larynx_small | 14.8 | 20.8 | 18.1 |
+| nose | 0.4 | 1.0 | 0.9 |
+| scalp | 9.2 | 9.9 | 9.1 |
+| standard | 0 | 0 | 0 |
+
+All PASS, none flatter by more than 0.3 of a point, five steeper. A membrane is already the surface of
+least mean slope through the line; cones that do not cross pin it near the line's height for longer, and
+it then has to make up the difference over a shorter distance. At 20° most cones cross, which frees the
+surface, and it goes back to being the membrane. Taken out of the tree.
+
+## Where that leaves the slope
+
+With the line held and one height per place, the plain membrane on the line's fitted normal is the
+flattest of everything tried: two other axes (this attempt), a slope charge (a-02), a tighter or a looser
+hold on the line (a-03, a-02), another diagonal, a decoupled rim and cones (this attempt). What is left
+is the line. Letting go of it where it is steep (a-02) buys 3 points on chin and costs slivers on both
+larynx bodies and on scalp; that trade is the owner's.
+
 ## Next
 
-The floor under this surface on a gentle body is the membrane itself, not the axis: it is steep at the
-line's crests where a loft is level. A height field that leaves the line as a loft does would keep every
-guarantee and take the loft's slope. One way that needs no new solver: bound each node outside the body
-between the cones of a chosen slope standing on every point of the line, and let the membrane settle inside
-them.
+- The app: offer the sweep (`PartingSplitViewModel.OfferedSweeps`) and decide its default.
+- Rim departure at a finer grid: `HeightFieldCellMm = 0.5` was never run.

@@ -151,15 +151,15 @@ public class HeightFieldProbe
             PullDirection = Vector3.UnitY,
         }).Value;
 
-        // FABOLUS_HEIGHTFIELD_AXIS: "fitted" for the line's own best-fit normal, "loft" for the axis
-        // chosen for the loft; anything else is the axis chosen for a height field.
+        // FABOLUS_HEIGHTFIELD_AXIS: "field" for the axis chosen for a height field, "loft" for the one
+        // chosen for the loft; anything else is the line's own best-fit normal, as in the recipe.
         string axisFor = Environment.GetEnvironmentVariable("FABOLUS_HEIGHTFIELD_AXIS")?.Trim().ToLowerInvariant() ?? "";
         var recipe = PartingMeshParameters.Default with
         {
-            AxisSource = axisFor == "fitted" ? PartingMeshAxisSource.PartingLine : PartingMeshAxisSource.LineFootprint,
+            AxisSource = axisFor is "field" or "loft" ? PartingMeshAxisSource.LineFootprint : PartingMeshAxisSource.PartingLine,
             AxisFit = PartingAxisOptions.Default with
             {
-                Objective = axisFor == "loft" ? PartingAxisObjective.Loft : PartingAxisObjective.HeightField,
+                Objective = axisFor == "field" ? PartingAxisObjective.HeightField : PartingAxisObjective.Loft,
             },
             Axis = Vector3.UnitY,
             Sweep = PartingMeshSweep.HeightField,
