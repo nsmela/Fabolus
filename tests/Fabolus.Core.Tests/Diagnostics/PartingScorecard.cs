@@ -78,6 +78,13 @@ public class PartingScorecard
     private static double? HeightFieldLineToleranceMm =>
         Setting("FABOLUS_HEIGHTFIELD_LINE_TOLERANCE", -1.0) is var tolerance && tolerance < 0.0 ? null : tolerance;
 
+    /// <summary>
+    /// Which axis the height field is built on: the one chosen for a height field (the default), "loft"
+    /// for the one chosen for the loft, "fitted" for the line's own best-fit normal. FABOLUS_HEIGHTFIELD_AXIS.
+    /// </summary>
+    private static string HeightFieldAxis =>
+        Environment.GetEnvironmentVariable("FABOLUS_HEIGHTFIELD_AXIS")?.Trim().ToLowerInvariant() ?? "";
+
     private static double Setting(string name, double fallback) =>
         double.TryParse(Environment.GetEnvironmentVariable(name), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out double value) ? value : fallback;
@@ -109,8 +116,20 @@ public class PartingScorecard
 
     private static PartingMeshParameters MeshRecipe(PartingMeshSweep sweep) => PartingMeshParameters.Default with
     {
-        AxisSource = PartingMeshAxisSource.PartingLine,
+        // The axis is chosen for the surface that is going to be built on it. A height field has no
+        // centre to double back about, so it is not asked to avoid that; what it cannot have is two
+        // stretches of line over one place.
+        AxisSource = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "fitted"
+            ? PartingMeshAxisSource.PartingLine
+            : PartingMeshAxisSource.LineFootprint,
+        AxisFit = PartingAxisOptions.Default with
+        {
+            Objective = sweep == PartingMeshSweep.HeightField && HeightFieldAxis != "loft"
+                ? PartingAxisObjective.HeightField
+                : PartingAxisObjective.Loft,
+        },
         Sweep = sweep,
+
         // A height field is cut a half at a time, each straight from a boolean against a solid built
         // from its own grid; every other sweep is cut by subtracting its cutter and taking the pieces.
         SplitMethod = sweep == PartingMeshSweep.HeightField
@@ -120,7 +139,8 @@ public class PartingScorecard
         HeightFieldMaxSlopeDeg = HeightFieldMaxSlopeDeg,
         HeightFieldHoldLine = HeightFieldHoldLine,
         HeightFieldLineToleranceMm = HeightFieldLineToleranceMm,
-        Thickening = PartingMeshThickening.Extrude,
+        Thickening = PartingMeshThickening.ExtrudeFacingFolds,
+        Loft = new PartingLoftOptions { SealBleedRing = true, Centre = PartingLoftCentre.LeastDoublingBack },
         Depth = PartingMeshParameters.DefaultDepth,
         FlangeMaxSlopeDeg = 80.0,
         NormalFollowMm = 100.0,
@@ -337,6 +357,12 @@ public class PartingScorecard
         var axis = axisResolved.Value.Axis.Normalize();
         var (u, v) = Frame(axis);
 
+        // The axis the recipe used to resolve to: the line's own best-fit normal. Kept beside the one
+        // in force so a run says how far the axis was moved and what the line looked like before.
+        var fittedAxis = PartingAxisFit.FittedNormal(line.Loops[0]);
+        var alongFitted = PartingAxisFit.Score(line, fittedAxis);
+        var alongAxis = PartingAxisFit.Score(line, axis);
+
         var loops = new List<Dictionary<string, object?>>();
         var turnings = new List<double[]>();
         var biases = new List<double[]?>();
@@ -360,12 +386,24 @@ public class PartingScorecard
             ["wallRims"] = bands.Count,
             ["rims"] = rims.Count,
             ["axis"] = new[] { R(axis.X), R(axis.Y), R(axis.Z) },
+            ["fittedAxis"] = new[] { R(fittedAxis.X), R(fittedAxis.Y), R(fittedAxis.Z) },
+            ["axisOffFittedDeg"] = R1(alongAxis.TiltDeg),
+            ["steepLengthMm"] = R1(alongAxis.SteepLengthMm),
+            ["alongFittedAxis"] = new Dictionary<string, object?>
+            {
+                ["footprintCrossings"] = alongFitted.FootprintCrossings,
+                ["backwardSteps"] = alongFitted.BackSteps,
+                ["backwardDeg"] = R(alongFitted.BackwardDeg),
+                ["steepLengthMm"] = R1(alongFitted.SteepLengthMm),
+                ["steepestClimbDeg"] = R1(alongFitted.SteepestClimbDeg),
+            },
             ["perLoop"] = loops,
             ["consistency"] = consistency,
         };
 
         if (!string.IsNullOrWhiteSpace(directory))
             DrawLine(Path.Combine(directory, id + "-line.png"), id, body.Mesh, line, bands, axis, turnings, biases);
+            DrawAxis(Path.Combine(directory, id + "-axis.png"), id, body.Mesh, line, axis);
 
         // ------------------------------------------------------------ each sweep
         var sweeps = new Dictionary<string, object?>();
@@ -461,6 +499,18 @@ public class PartingScorecard
         var heights = loop.Select(p => p.Dot(axis)).ToArray();
         metrics["heightRangeMm"] = R(heights.Max() - heights.Min());
         metrics["steepestClimbDeg"] = R(steepest);
+
+        // How much of the loop climbs past the print limit, as length. The steepest climb is one
+        // segment; this is how far the mating face beside the line is held past the limit by it.
+        double steepLength = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+            var step = loop[(i + 1) % n] - loop[i];
+            if (step.Length > 1e-9 && Math.Asin(Math.Min(1.0, Math.Abs(step.Normalize().Dot(axis)))) * 180.0 / Math.PI > SteepDeg)
+                steepLength += step.Length;
+        }
+
+        metrics["steepLengthMm"] = R1(steepLength);
 
         metrics["offSurfaceMaxMm"] = R(loop.Max(p =>
         {
@@ -690,6 +740,23 @@ public class PartingScorecard
                 ["holdLine"] = resolved.HeightFieldHoldLine,
                 ["lineToleranceMm"] = resolved.HeightFieldLineToleranceMm,
                 ["grid"] = new[] { grid.Nu, grid.Nv },
+            };
+
+            // The axis this sweep was built on, which need not be the one the line table was scored
+            // against, and what the line looks like along it: what no height field through the line on
+            // this axis can do better than.
+            var along = PartingAxisFit.Score(line, axis);
+            result["axis"] = new Dictionary<string, object?>
+            {
+                ["direction"] = new[] { R(axis.X), R(axis.Y), R(axis.Z) },
+                ["chosenFor"] = HeightFieldAxis switch { "fitted" => "the line's plane", "loft" => "the loft", _ => "a height field" },
+                ["offFittedDeg"] = R1(along.TiltDeg),
+                ["footprintCrossings"] = along.FootprintCrossings,
+                ["footprintOverlaps"] = along.FootprintOverlaps,
+                ["steepLengthMm"] = R1(along.SteepLengthMm),
+                ["steepestClimbDeg"] = R1(along.SteepestClimbDeg),
+                ["heightRangeMm"] = R1(along.HeightRangeMm),
+                ["leastUndercut"] = LeastUndercut(body.Mesh, axis),
             };
         }
 
@@ -1731,6 +1798,90 @@ public class PartingScorecard
         ContactSheet.Save(path, tiles, 4, TileSize, Options.Background,
             $"{id}: parting line (redder = sharper turn, full red at {fullScale:F0} deg)",
             [("parting line", LineColour), ("sharp turn", Steep), ("rim crease", CreaseA), ("other crease", CreaseB), ("marked point", Fold)]);
+    }
+
+    /// <summary>
+    /// The line against the axis it is swept across, red where it climbs past the print limit: down
+    /// the axis in force and down the line's own best-fit normal, for the footprint each gives; from
+    /// two sides across the axis, where a climb shows as one; and close on the steepest stretch.
+    /// What is red here no surface through this line on this axis can be flatter than.
+    /// </summary>
+    private void DrawAxis(string path, string id, IMesh body, PartingLine line, Vector3 axis)
+    {
+        var fitted = PartingAxisFit.FittedNormal(line.Loops[0]);
+        if (fitted == Vector3.Zero) return;
+        if (fitted.Dot(axis) < 0) fitted = -fitted;
+
+        var along = PartingAxisFit.Score(line, axis, SteepDeg);
+        var alongFitted = PartingAxisFit.Score(line, fitted, SteepDeg);
+        var (u, v) = Frame(axis);
+        var tiles = new List<Tile>();
+
+        static double Climb(Vector3 from, Vector3 to, Vector3 against)
+        {
+            var step = to - from;
+            return step.Length < 1e-9 ? 0.0 : Math.Asin(Math.Min(1.0, Math.Abs(step.Normalize().Dot(against)))) * 180.0 / Math.PI;
+        }
+
+        void Paint(Raster raster, Camera camera, Vector3 against)
+        {
+            foreach (var loop in line.Loops)
+            {
+                int count = loop.Count;
+                MeshRasterizer.DrawPolyline(raster, camera, loop, true,
+                    i => Climb(loop[i], loop[(i + 1) % count], against) > SteepDeg ? Steep : LineColour, Options);
+            }
+        }
+
+        void Whole(string name, Vector3 look, Vector3 against, string note)
+        {
+            var camera = Camera.Fit(body, new View(name, look), TileSize, TileSize);
+            var raster = MeshRasterizer.Render(body, camera, TileSize, TileSize, Options);
+            Paint(raster, camera, against);
+            tiles.Add(new Tile(name, raster, note));
+        }
+
+        string Note(PartingAxisScore s) =>
+            $"{s.FootprintCrossings + s.FootprintOverlaps} cross, {s.BackSteps} back, {s.SteepLengthMm:F0} mm steep";
+
+        Whole("down the axis", -axis, axis, Note(along));
+        Whole("down the fitted normal", -fitted, fitted, Note(alongFitted));
+        Whole("across the axis", u, axis, $"range {along.HeightRangeMm:F0} mm");
+        Whole("across, quarter turn", v, axis, $"steepest {along.SteepestClimbDeg:F0} deg");
+
+        // The steepest stretch, from outside the body and square to the axis, so its climb is in the picture.
+        var steepest = (Climb: -1.0, At: line.Loops[0][0], Centre: Vector3.Zero);
+        foreach (var loop in line.Loops)
+        {
+            var centre = Vector3.Zero;
+            foreach (var p in loop) centre += p;
+            centre /= loop.Count;
+
+            for (int i = 0; i < loop.Count; i++)
+            {
+                double climb = Climb(loop[i], loop[(i + 1) % loop.Count], axis);
+                if (climb > steepest.Climb) steepest = (climb, (loop[i] + loop[(i + 1) % loop.Count]) * 0.5, centre);
+            }
+        }
+
+        var outward = steepest.At - steepest.Centre;
+        outward -= axis * outward.Dot(axis);
+        if (outward.LengthSquared > 1e-9)
+        {
+            foreach (var (name, look) in new[] { ("steepest climb, from outside", -outward.Normalize()), ("steepest climb, down axis", -axis) })
+            {
+                var camera = Camera.Focus(body, new View(name, look), steepest.At, 14.0, TileSize, TileSize);
+                var raster = MeshRasterizer.Render(body, camera, TileSize, TileSize, Options);
+                Paint(raster, camera, axis);
+                MeshRasterizer.DrawMarker(raster, camera, steepest.At, Fold, Options, 5);
+                tiles.Add(new Tile(name, raster, $"{steepest.Climb:F0} deg"));
+            }
+        }
+
+        ContactSheet.Save(path, tiles, 3, TileSize, Options.Background,
+            $"{id}: line against its axis, {along.TiltDeg:F1} deg off fitted. Red past {SteepDeg:F0} deg: " +
+            $"{along.SteepLengthMm:F0} mm ({alongFitted.SteepLengthMm:F0} mm on fitted)",
+            [("parting line", LineColour), ("climbing past the limit", Steep), ("marked point", Fold)]);
     }
 
     /// <summary>The pieces as one mesh, each pushed away from the others' middle along the axis.</summary>

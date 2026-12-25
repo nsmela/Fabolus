@@ -151,9 +151,16 @@ public class HeightFieldProbe
             PullDirection = Vector3.UnitY,
         }).Value;
 
+        // FABOLUS_HEIGHTFIELD_AXIS: "fitted" for the line's own best-fit normal, "loft" for the axis
+        // chosen for the loft; anything else is the axis chosen for a height field.
+        string axisFor = Environment.GetEnvironmentVariable("FABOLUS_HEIGHTFIELD_AXIS")?.Trim().ToLowerInvariant() ?? "";
         var recipe = PartingMeshParameters.Default with
         {
-            AxisSource = PartingMeshAxisSource.PartingLine,
+            AxisSource = axisFor == "fitted" ? PartingMeshAxisSource.PartingLine : PartingMeshAxisSource.LineFootprint,
+            AxisFit = PartingAxisOptions.Default with
+            {
+                Objective = axisFor == "loft" ? PartingAxisObjective.Loft : PartingAxisObjective.HeightField,
+            },
             Axis = Vector3.UnitY,
             Sweep = PartingMeshSweep.HeightField,
             SplitMethod = PartingSplitMethod.ShiftedHalfSpaces,
@@ -165,6 +172,10 @@ public class HeightFieldProbe
         };
         var resolved = PartingMeshFeature.ResolveAxis(line, recipe).Value;
         var axis = resolved.Axis.Normalize();
+        var along = PartingAxisFit.Score(line, axis);
+        _out.WriteLine(
+            $"=== {file}: axis {along.TiltDeg:F1} deg off the fitted normal; line crossings {along.FootprintCrossings} (+{along.FootprintOverlaps} loop over loop), " +
+            $"{along.SteepLengthMm:F0} mm past 45 deg, steepest {along.SteepestClimbDeg:F0} deg");
 
         var clock = Stopwatch.StartNew();
         var built = _sut.GenerateFlangeSurface(line, [], resolved, body);

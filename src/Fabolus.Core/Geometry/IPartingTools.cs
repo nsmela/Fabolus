@@ -168,7 +168,8 @@ public interface IPartingTools
         double innerBleedMm = 2.5,
         double outerMarginMm = 10.0,
         int rings = 16,
-        int heightSmoothing = 6);
+        int heightSmoothing = 6,
+        PartingLoftOptions? options = null);
 
     Result<IMesh> GenerateSurfaceSweepFlangeMesh3D(
         IReadOnlyList<Vector3> inner3DLoop,
@@ -212,6 +213,23 @@ public interface IPartingTools
     /// </para>
     /// </summary>
     Result<IMesh> ExtrudeFlange(IMesh surface, Vector3 direction, double depth);
+
+    /// <summary>
+    /// <see cref="ExtrudeFlange"/>, except that a vertex on a fold is moved along the direction that
+    /// faces every face round it rather than along their area-weighted average.
+    ///
+    /// <para>
+    /// The two sheets are made by moving each vertex half the depth along its normal, one way and the
+    /// other. Where the surface folds sharply - a strip bled into the body lying back against the
+    /// flange that leaves the same edge, say - the faces either side of the fold point nearly opposite
+    /// ways, the average is carried by whichever are larger, and it can lean more than a right angle
+    /// from the smaller ones. The vertex is then moved through a face it belongs to, and the cutter
+    /// crosses itself along the fold. Moved along the facing direction the vertex stays on the outer
+    /// side of every face round it. A vertex whose average is within 60 degrees of all its faces is
+    /// left where the plain extrusion puts it, so a surface with no folds comes back identical.
+    /// </para>
+    /// </summary>
+    Result<IMesh> ExtrudeFlangeFacingFolds(IMesh surface, double depth);
 
     /// <summary>
     /// Thickens the flange surface into a solid by offsetting it, rather than by copying it to two
