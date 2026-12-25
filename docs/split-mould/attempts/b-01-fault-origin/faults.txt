@@ -1,0 +1,96 @@
+=== chin
+  level-set solid    156920t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  (6146 ms)
+  sheet (bleed 2.5)   30034t  boundary edges 1736, edges >2 faces 0, pinch vertices 6, shells 9, crossings 0
+  sheet (box only)    55618t  boundary edges 790, edges >2 faces 0, pinch vertices 0, shells 1, crossings 0
+  slab, as extruded   63540t  closed yes, edges >2 faces 6, wound against 12, degenerate 0, duplicate verts 0, shells 9, watertight NO, crossings 0
+                    crossings lie: none
+  slab, repaired      63540t  closed yes, edges >2 faces 6, wound against 12, degenerate 0, duplicate verts 0, shells 9, watertight NO, crossings 0
+  slab of box-only   112816t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0
+  mould - solid       16748t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  51.7% in 1 piece(s) [100.00%]
+  mould ∩ solid       19382t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  48.3% in 1 piece(s) [100.00%]
+                    volume: mould 167737.2, halves 167737.2, difference -0.000 mm³  (952 ms)
+  skins             12112 mm²; facing the wrong way along the fitted axis 206 mm² (1.7%), least over all directions 129 mm² (1.1%) at 52° from the axis
+=== ear
+  level-set solid     91420t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  (2595 ms)
+  sheet (bleed 2.5)   30040t  boundary edges 2738, edges >2 faces 0, pinch vertices 38, shells 15, crossings 0
+  sheet (box only)    41786t  boundary edges 678, edges >2 faces 0, pinch vertices 0, shells 1, crossings 0
+  slab, as extruded   65556t  closed yes, edges >2 faces 38, wound against 78, degenerate 0, duplicate verts 0, shells 15, watertight NO, crossings 0
+                    crossings lie: none
+  slab, repaired      65556t  closed yes, edges >2 faces 38, wound against 78, degenerate 0, duplicate verts 0, shells 15, watertight NO, crossings 0
+  slab of box-only    84928t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0
+  mould - solid       15322t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  44.4% in 1 piece(s) [100.00%]
+  mould ∩ solid       15446t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  55.6% in 1 piece(s) [100.00%]
+                    volume: mould 68431.0, halves 68431.0, difference 0.000 mm³  (573 ms)
+  skins             9947 mm²; facing the wrong way along the fitted axis 5 mm² (0.0%), least over all directions 0 mm² (0.0%) at 15° from the axis
+=== eye
+  level-set solid     58548t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  (2809 ms)
+  sheet (bleed 2.5)   20201t  boundary edges 1067, edges >2 faces 0, pinch vertices 2, shells 2, crossings 0
+  sheet (box only)    25817t  boundary edges 573, edges >2 faces 0, pinch vertices 1, shells 1, crossings 0
+  slab, as extruded   42536t  closed yes, edges >2 faces 2, wound against 4, degenerate 0, duplicate verts 0, shells 2, watertight NO, crossings 0
+                    crossings lie: none
+  slab, repaired      42536t  closed yes, edges >2 faces 2, wound against 4, degenerate 0, duplicate verts 0, shells 2, watertight NO, crossings 0
+  slab of box-only    52780t  closed yes, edges >2 faces 1, wound against 2, degenerate 0, duplicate verts 0, shells 1, watertight NO, crossings 0
+  mould - solid       11984t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  45.4% in 1 piece(s) [100.00%]
+  mould ∩ solid       11114t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  54.6% in 1 piece(s) [100.00%]
+                    volume: mould 38268.7, halves 38268.7, difference -0.000 mm³  (421 ms)
+  skins             3987 mm²; facing the wrong way along the fitted axis 42 mm² (1.1%), least over all directions 30 mm² (0.7%) at 23° from the axis
+=== larynx_large
+  level-set solid    330596t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 6, shells 2, watertight yes, crossings 0  (10411 ms)
+  sheet (bleed 2.5)   85300t  boundary edges 3210, edges >2 faces 0, pinch vertices 1, shells 3, crossings 0
+  sheet (box only)   147813t  boundary edges 1745, edges >2 faces 0, pinch vertices 1, shells 2, crossings 0
+  slab, as extruded  177020t  closed yes, edges >2 faces 1, wound against 2, degenerate 0, duplicate verts 0, shells 4, watertight NO, crossings 72
+                    crossings lie: 72 faces: 12 within 1.5 mm of the sheet's open edge, 60 at a crease (>45°), 0 elsewhere
+  slab, repaired     177046t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 2, shells 4, watertight yes, crossings 41
+  slab of box-only   299116t  closed yes, edges >2 faces 1, wound against 2, degenerate 0, duplicate verts 0, shells 3, watertight NO, crossings 72
+  mould - solid       55728t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  42.5% in 1 piece(s) [100.00%]
+  mould ∩ solid       55752t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  57.5% in 1 piece(s) [100.00%]
+                    volume: mould 1133626.5, halves 1133626.5, difference -0.000 mm³  (3114 ms)
+  skins             40230 mm²; facing the wrong way along the fitted axis 2855 mm² (7.1%), least over all directions 2014 mm² (5.0%) at 38° from the axis
+=== larynx_small
+  level-set solid    221254t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 10, shells 1, watertight yes, crossings 0  (5134 ms)
+  sheet (bleed 2.5)   82927t  boundary edges 2237, edges >2 faces 0, pinch vertices 1, shells 4, crossings 0
+  sheet (box only)   101413t  boundary edges 1349, edges >2 faces 0, pinch vertices 0, shells 1, crossings 0
+  slab, as extruded  170328t  closed yes, edges >2 faces 1, wound against 2, degenerate 0, duplicate verts 0, shells 4, watertight NO, crossings 260
+                    crossings lie: 260 faces: 79 within 1.5 mm of the sheet's open edge, 181 at a crease (>45°), 0 elsewhere
+  slab, repaired     170328t  closed yes, edges >2 faces 1, wound against 2, degenerate 0, duplicate verts 0, shells 4, watertight NO, crossings 260
+  slab of box-only   205524t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 260
+  mould - solid       44792t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  43.5% in 1 piece(s) [100.00%]
+  mould ∩ solid       45576t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  56.5% in 1 piece(s) [100.00%]
+                    volume: mould 200375.1, halves 200375.1, difference 0.000 mm³  (714 ms)
+  skins             11454 mm²; facing the wrong way along the fitted axis 327 mm² (2.9%), least over all directions 239 mm² (2.1%) at 10° from the axis
+=== nose
+  level-set solid     52786t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  (1563 ms)
+  sheet (bleed 2.5)   13110t  boundary edges 994, edges >2 faces 0, pinch vertices 6, shells 10, crossings 0
+  sheet (box only)    24279t  boundary edges 463, edges >2 faces 0, pinch vertices 0, shells 1, crossings 0
+  slab, as extruded   28208t  closed yes, edges >2 faces 6, wound against 12, degenerate 0, duplicate verts 0, shells 10, watertight NO, crossings 11
+                    crossings lie: 11 faces: 11 within 1.5 mm of the sheet's open edge, 0 at a crease (>45°), 0 elsewhere
+  slab, repaired      28208t  closed yes, edges >2 faces 6, wound against 12, degenerate 0, duplicate verts 0, shells 10, watertight NO, crossings 11
+  slab of box-only    49484t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 11
+  mould - solid        9536t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  57.5% in 1 piece(s) [100.00%]
+  mould ∩ solid        9344t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  42.5% in 1 piece(s) [100.00%]
+                    volume: mould 51963.5, halves 51963.5, difference -0.000 mm³  (773 ms)
+  skins             5257 mm²; facing the wrong way along the fitted axis 2 mm² (0.0%), least over all directions 1 mm² (0.0%) at 7° from the axis
+=== scalp
+  level-set solid    371844t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 3, shells 1, watertight yes, crossings 0  (11046 ms)
+  sheet (bleed 2.5)   73812t  boundary edges 3650, edges >2 faces 0, pinch vertices 36, shells 23, crossings 0
+  sheet (box only)   139839t  boundary edges 1169, edges >2 faces 0, pinch vertices 2, shells 1, crossings 0
+  slab, as extruded  154924t  closed yes, edges >2 faces 36, wound against 72, degenerate 0, duplicate verts 0, shells 23, watertight NO, crossings 19
+                    crossings lie: 19 faces: 19 within 1.5 mm of the sheet's open edge, 0 at a crease (>45°), 0 elsewhere
+  slab, repaired     154924t  closed yes, edges >2 faces 36, wound against 72, degenerate 0, duplicate verts 0, shells 23, watertight NO, crossings 19
+  slab of box-only   282016t  closed yes, edges >2 faces 2, wound against 4, degenerate 0, duplicate verts 0, shells 1, watertight NO, crossings 19
+  mould - solid       36436t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  49.3% in 1 piece(s) [100.00%]
+  mould ∩ solid       40674t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  50.7% in 1 piece(s) [100.00%]
+                    volume: mould 498218.3, halves 498218.3, difference -0.000 mm³  (2641 ms)
+  skins             39936 mm²; facing the wrong way along the fitted axis 243 mm² (0.6%), least over all directions 232 mm² (0.6%) at 20° from the axis
+=== test_bolus_standard
+  level-set solid    305732t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  (16876 ms)
+  sheet (bleed 2.5)   48024t  boundary edges 1694, edges >2 faces 0, pinch vertices 0, shells 1, crossings 0
+  sheet (box only)   121559t  boundary edges 987, edges >2 faces 0, pinch vertices 0, shells 1, crossings 0
+  slab, as extruded   99436t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0
+                    crossings lie: none
+  slab, repaired      99436t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0
+  slab of box-only   245092t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0
+  mould - solid       42554t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  47.0% in 1 piece(s) [100.00%]
+  mould ∩ solid       42808t  closed yes, edges >2 faces 0, wound against 0, degenerate 0, duplicate verts 0, shells 1, watertight yes, crossings 0  53.0% in 1 piece(s) [100.00%]
+                    volume: mould 395913.5, halves 395913.5, difference -0.000 mm³  (3349 ms)
+  skins             31058 mm²; facing the wrong way along the fitted axis 452 mm² (1.5%), least over all directions 78 mm² (0.2%) at 14° from the axis
