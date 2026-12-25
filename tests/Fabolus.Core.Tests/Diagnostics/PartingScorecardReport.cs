@@ -17,13 +17,14 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// </summary>
 internal static class PartingScorecardReport
 {
-    private static readonly string[] Sweeps = ["MouldLoft", "SurfaceSweep", "SkinBisector"];
+    private static readonly string[] Sweeps = ["MouldLoft", "SurfaceSweep", "SkinBisector", "HeightField"];
 
     private static string Short(string sweep) => sweep switch
     {
         "MouldLoft" => "Loft",
         "SurfaceSweep" => "Sweep",
         "SkinBisector" => "Bisector",
+        "HeightField" => "Field",
         _ => sweep,
     };
 
@@ -175,6 +176,45 @@ internal static class PartingScorecardReport
                 result["pullApart"]?["worstMm3"] is null ? Text(result, "pullApart", "reason") : F1(result["pullApart"], "worstMm3"),
                 verdict.Word, Applied(result));
         });
+
+        md.AppendLine().AppendLine("## Height field: where the body is really parted").AppendLine();
+        md.AppendLine("Every other sweep's flange starts at the traced line, so it parts the body on it. A height field parts the body");
+        md.AppendLine("where its surface meets the skin, which is the traced line only where the surface was held to it.").AppendLine();
+        Row(md, "body", "slope limit °", "cell mm", "parted along mm (traced mm)", "off the traced line: mean / p90 / max mm",
+            "% of its length past 1 mm", "% past 3 mm", "% outside the rim wall");
+        Rule(md, 8);
+        foreach (var (body, card) in cards)
+        {
+            var field = card["sweeps"]?["HeightField"];
+            if (field?["realisedLine"] is not { } parted) continue;
+
+            Row(md, body, F0(field["recipe"], "maxSlopeDeg"), F2(field["recipe"], "cellMm"),
+                $"{F0(parted, "lengthMm")} ({F0(parted, "tracedLengthMm")})",
+                $"{F2(parted, "meanOffMm")} / {F2(parted, "p90OffMm")} / {F1(parted, "maxOffMm")}",
+                F1(parted, "pctPast1Mm"), F1(parted, "pctPast3Mm"), F1(parted, "pctOutsideRimWall"));
+        }
+
+        md.AppendLine().AppendLine("## Cavity: the body's own skin a half holds the wrong way round").AppendLine();
+        md.AppendLine("Skin facing down the axis in the half that lifts off up it, or up in the half that comes away down: the cast has");
+        md.AppendLine("to be flexed out of it whatever the flange does. The last column is the least any height field over this axis");
+        md.AppendLine("could leave, so the part of the figure that belongs to the body and the axis rather than to the split.").AppendLine();
+        Row(md, "body", "sweep", "body skin mm²", "held, upper / lower half mm²", "% of body", "held past 10° mm²", "% of body",
+            "least possible over this axis mm² (% of body), past 10° mm² (%)");
+        Rule(md, 8);
+        foreach (var (body, card) in cards)
+        {
+            var least = card["bodyUndercut"];
+            string floor = least is null ? "-"
+                : $"{F0(least, "leastHeldMm2")} ({F1(least, "pctOfBody")}), {F0(least, "leastHeldPast10DegMm2")} ({F1(least, "pctOfBodyPast10Deg")})";
+            foreach (string sweep in Sweeps)
+            {
+                if (card["sweeps"]?[sweep]?["cavityUndercut"] is not { } held) continue;
+                if (Flag(held, "measured") != true) { Row(md, body, Short(sweep), "-", "not two halves", "-", "-", "-", floor); continue; }
+
+                Row(md, body, Short(sweep), F0(held, "bodyAreaMm2"), $"{F0(held, "upperHalfMm2")} / {F0(held, "lowerHalfMm2")}",
+                    F1(held, "pctOfBody"), F0(held, "past10DegMm2"), F1(held, "pctOfBodyPast10Deg"), floor);
+            }
+        }
 
         md.AppendLine().AppendLine("## Where the verdict and what Apply returns disagree, and why each fails").AppendLine();
         Each(cards, (body, sweep, result) =>
