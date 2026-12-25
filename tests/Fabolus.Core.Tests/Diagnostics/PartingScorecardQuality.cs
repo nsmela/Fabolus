@@ -103,7 +103,18 @@ public partial class PartingScorecard
     /// <summary>How far from the mating face a point of the traced line may lie and still have a land.</summary>
     private const double OnFaceMm = 3.0;
 
-    private const byte Outer = 0, Cavity = 1, Cut = 2;
+    private const byte Outer = 0, Cavity = 1, Cut = 2, Channel = 3;
+
+    /// <summary>
+    /// How near the mould's shell a face of the uncut mould has to lie, facing the way the shell does
+    /// there, to be outer wall rather than the wall of a pouring or vent channel. The shell is the mould
+    /// before the body and the channels were taken out of it, built again from the fixture's mould
+    /// definition; a saved mould's own outer wall lies within about half a millimetre of it.
+    /// </summary>
+    private const double OffShellMm = 1.0;
+
+    /// <summary>The shell of the mould being scored, when it could be built: what tells a channel from the outer wall.</summary>
+    private IMesh? _shell;
 
     /// <summary>How far round a place the mating face is fitted flat to find which way it faces there, for the bend.</summary>
     private const double BendFitMm = 5.0;
@@ -498,10 +509,36 @@ public partial class PartingScorecard
         var kind = new byte[faces];
         if (mouldIndex is null || mouldKind is null)
         {
+            // Outer wall is what lies on the shell and faces the way the shell does there. Facing
+            // matters: with a wall of 2 mm a channel beside the cavity comes within a millimetre of the
+            // outside, but the side of it nearest the outside faces inward, away from it.
             var toBody = bodyIndex.SignedDistances(vs);
-            for (int f = 0; f < faces; f++)
-                kind[f] = Math.Abs(toBody[ts[3 * f]]) <= OnBodyMm && Math.Abs(toBody[ts[(3 * f) + 1]]) <= OnBodyMm
-                    && Math.Abs(toBody[ts[(3 * f) + 2]]) <= OnBodyMm ? Cavity : Outer;
+            var shellIndex = _shell is null ? null : _engine.Spatial.IndexFor(_shell).Value;
+            double shellOutward = 1.0;
+            if (_shell is not null)
+            {
+                double six = 0.0;
+                var sv = _shell.Vertices;
+                var st = _shell.Triangles;
+                for (int t = 0; t + 2 < st.Length; t += 3) six += sv[st[t]].Dot(sv[st[t + 1]].Cross(sv[st[t + 2]]));
+                shellOutward = six >= 0.0 ? 1.0 : -1.0;
+            }
+
+            Parallel.For(0, faces, f =>
+            {
+                int a = ts[3 * f], b = ts[(3 * f) + 1], c = ts[(3 * f) + 2];
+                if (Math.Abs(toBody[a]) <= OnBodyMm && Math.Abs(toBody[b]) <= OnBodyMm && Math.Abs(toBody[c]) <= OnBodyMm)
+                {
+                    kind[f] = Cavity;
+                    return;
+                }
+
+                if (shellIndex is null) return;     // no shell to ask: everything else is outer wall
+
+                var on = shellIndex.ClosestPoint(all[f]);
+                bool outer = on.HasValue && on.Value.Distance <= OffShellMm && (on.Value.Normal * shellOutward).Dot(normal[f]) > 0.5;
+                kind[f] = outer ? Outer : Channel;
+            });
         }
         else
         {
@@ -642,10 +679,11 @@ public partial class PartingScorecard
         double under1 = 0.0, under1Split = 0.0, under2 = 0.0, under2Split = 0.0;
 
         // What the cut left thin, by what the mating face is thin against: the cavity (a lip along the
-        // parting line), the outer wall (a feather where the mating face runs out of the mould, or over
-        // one of its channels), or more mating face (a flap between two sheets of the cut).
-        var against1 = new double[3];
-        var against2 = new double[3];
+        // parting line), the outer wall (a feather where the mating face runs out of the mould, or a
+        // sheet where it runs along under the mould's top or base), a channel, or more mating face (a
+        // flap between two sheets of the cut).
+        var against1 = new double[4];
+        var against2 = new double[4];
         var made = new List<int>();
         for (int i = 0; i < n; i++)
         {
@@ -723,9 +761,11 @@ public partial class PartingScorecard
             ["under2BySplitPct"] = R(100.0 * under2Split / total),
             ["under1BySplitAgainstCavityMm2"] = R1(against1[Cavity]),
             ["under1BySplitAgainstOuterWallMm2"] = R1(against1[Outer]),
+            ["under1BySplitAgainstChannelMm2"] = R1(against1[Channel]),
             ["under1BySplitBetweenMatingFacesMm2"] = R1(against1[Cut]),
             ["under2BySplitAgainstCavityMm2"] = R1(against2[Cavity]),
             ["under2BySplitAgainstOuterWallMm2"] = R1(against2[Outer]),
+            ["under2BySplitAgainstChannelMm2"] = R1(against2[Channel]),
             ["under2BySplitBetweenMatingFacesMm2"] = R1(against2[Cut]),
             ["patchesBySplit"] = patches.Count,
             ["worstPatchBySplit"] = worst,
@@ -1000,7 +1040,9 @@ public partial class PartingScorecard
                             lip.Add((length, ridge ? 180.0 - turn : 180.0 + turn));
                         }
                     }
-                    else outer.Add((cutFace, a, b));
+                    else if ((here == Cut ? there : here) == Outer) outer.Add((cutFace, a, b));
+
+                    // An edge against a channel is neither: the land does not end at a channel.
                 }
             }
 
@@ -1153,7 +1195,8 @@ public partial class PartingScorecard
 
     /// <summary>
     /// The land: from each millimetre of the traced line, straight to the nearest point of the edge
-    /// where the same patch of mating face meets the mould's outer wall. A point of the line whose patch
+    /// where the same patch of mating face meets the mould's outer wall. A channel's wall is not outer
+    /// wall, so the land beside a channel is measured to the outside of the mould like any other. A point of the line whose patch
     /// never reaches the outer wall (the patch across a hole through the body) has no land and is
     /// counted as enclosed; one more than <see cref="OnFaceMm"/> from any mating face is counted as off
     /// it.
@@ -1422,6 +1465,7 @@ public partial class PartingScorecard
             {
                 ["areaMm2"] = R1(total),
                 ["cavityAreaMm2"] = R1(own.AreaOf(Cavity)),
+                ["channelAreaMm2"] = _shell is null ? null : R1(own.AreaOf(Channel)),
                 ["samples"] = own.Point.Length,
                 ["under1Mm2"] = R1(under1),
                 ["under1Pct"] = R(100.0 * under1 / total),

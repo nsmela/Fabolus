@@ -28,6 +28,7 @@ public partial class PartingScorecard
     private static readonly Rgb MatingFace = new(226, 224, 214);
     private static readonly Rgb CavityFace = new(212, 158, 118);
     private static readonly Rgb OuterFace = new(104, 112, 130);
+    private static readonly Rgb ChannelFace = new(70, 120, 110);
     private static readonly Rgb ThinByCut = new(240, 48, 48);
     private static readonly Rgb ThinnishByCut = new(250, 160, 40);
     private static readonly Rgb ThinOwn = new(70, 130, 255);
@@ -128,7 +129,7 @@ public partial class PartingScorecard
         if (_halfTiles.Count > 0)
             ContactSheet.Save(Path.Combine(directory, id + "-halves.png"), _halfTiles, 2, HalfTile, Options.Background,
                 $"{id}: each half alone, from its mating side, lit from the upper left to show relief",
-                [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace),
+                [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace), ("channel", ChannelFace),
                  ("under 1 mm, made by the cut", ThinByCut), ("under 2 mm, made by the cut", ThinnishByCut),
                  ("under 2 mm in the mould already", ThinOwn), ("traced line", LineColour),
                  ("box: thin patch", Fold), ("roughest", MarkRough), ("worst edge", MarkEdge)]);
@@ -151,7 +152,7 @@ public partial class PartingScorecard
         Half half, Camera camera, int size, RenderOptions options, PartingLine line, bool thin, bool heat = false)
     {
         var raster = MeshRasterizer.Render(half.Mesh, camera, size, size, options,
-            face => half.Kind[face] switch { Cut => MatingFace, Cavity => CavityFace, _ => OuterFace });
+            face => half.Kind[face] switch { Cut => MatingFace, Cavity => CavityFace, Channel => ChannelFace, _ => OuterFace });
 
         if (thin)
             Tint(raster, camera, half, 0.62, i =>
