@@ -4,12 +4,34 @@ Branch `feat/split-mould`. This folder is the working record of an effort to mak
 produce a mould that comes apart, on every body in `tests/files/3mf`, the two larynx bodies included.
 It is excluded from the published docs (`mkdocs.yml`, `exclude_docs`).
 
-- [`history-report.md`](history-report.md): what has been tried on the split before, what failed, where it stands.
+- [`results.md`](results.md): **where it ended up**: what was built, the verdict on every body, what it
+  costs, what was tried and not kept, and the decisions left for the owner.
+- [`history-report.md`](history-report.md): what had been tried on the split before this effort, what failed, where it stood.
 - [`attempts/`](attempts/): one folder per recorded attempt, each with the scorecard for all eight
   bodies, its contact sheets, the delta against the baseline, and `notes.md` saying what was tried and
   what came of it. `00-baseline` is the branch before any change.
 - [`tools/`](tools/): `record-attempt.sh` records an attempt; `with-lock.sh` runs any other heavy
   command under the same lock.
+
+## Attempts
+
+Each folder has `notes.md`, `scorecard.md`, the delta against the baseline, and the contact sheets
+(`<body>-flange.jpg` is the one to open first: one row per parting mesh, the cut, and the fouling).
+
+| attempt | what was tried | kept |
+|---|---|---|
+| [00-baseline](attempts/00-baseline/) | the branch before any change | |
+| [a-01](attempts/a-01-membrane-through-the-rim/notes.md) | a height-field membrane through the rim, cut a half at a time | yes |
+| [a-02](attempts/a-02-let-go-where-it-is-steep/notes.md) | let go of the line where it is steep; charge slope past a limit | no (options left off) |
+| [a-03](attempts/a-03-held-to-the-nearest-point/notes.md) | hold the height field to the nearest point of the line | no (option left off) |
+| [a-04](attempts/a-04-on-the-axis-chosen-for-a-height-field/notes.md) | the height field on the axis chosen for it; track B's differences; cones on the line | the merge of track C only |
+| [a-05](attempts/a-05-the-recipe-as-it-stands/notes.md) | tracks A and C in one scorecard | yes |
+| [b-01](attempts/b-01-fault-origin/notes.md) | where the skin bisector's cutter faults come from (a measurement) | yes |
+| [b-02](attempts/b-02-clean-solid-cuts/notes.md) | the bisector cut by its own solid; a second membrane; what a height field cannot follow | the solid cut and the measurements |
+| [c-01](attempts/c-01-axis-for-the-surface/notes.md) | choose the axis for the surface, not for the line's plane | yes, corrected in c-02 |
+| [c-02](attempts/c-02-axis-only-when-it-pays/notes.md) | move the axis only when it pays | yes |
+| [c-03](attempts/c-03-loft-seal-and-folds/notes.md) | seal the loft's ring through a thin wall; thicken facing the folds | yes |
+| [10-combined](attempts/10-combined/notes.md) | all three merged, on the recipe the app uses | yes: the state of the branch |
 
 ## The goal
 

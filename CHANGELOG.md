@@ -36,8 +36,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - When the halves would lock together - the surface they meet on doubles back, or they overlap
   when slid apart - the split is still made, with a **Check before printing** note beside the
   result and again when it is applied.
-- The check refuses some splits 1.1.0 returned: on the test bodies, larynx_large with **Loft to
-  the mould** and with **Follow the body's normals**.
+- The check refuses some splits 1.1.0 returned. On the test bodies: larynx_large with **Loft to
+  the mould**, and larynx_large, larynx_small and the standard test bolus with **Follow the
+  body's normals**.
 - A project saved with an earlier version reopens with the split it was saved with. The check
   applies to splits made from now on.
 

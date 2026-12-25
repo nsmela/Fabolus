@@ -228,6 +228,67 @@ public class PartingSplitRecipeEndToEndTests
     }
 
     /// <summary>
+    /// The view's own recipe, through the one call Apply Split makes, on saved moulds it used to be
+    /// refused or warned on. This is what a user is handed: the line traced, the axis resolved, the
+    /// surface built, the mould cut and the result checked, all from the recipe alone.
+    ///
+    /// <para>
+    /// The height field is the surface for the two larynx moulds, which nothing parted cleanly before
+    /// it. The loft, the default, is here for the two bodies its fixes were made on: chin, which split
+    /// with a warning because the line's footprint crossed itself along the old axis, and
+    /// larynx_small, which was refused for a ring that came out of a wall a millimetre thick and a
+    /// cutter that crossed itself at a fold. The bisector is here on a body it parts cleanly, because
+    /// cut as a thickened sheet it was refused even there.
+    /// </para>
+    ///
+    /// <para>
+    /// Checked, two pieces, and nothing to warn of: no surface doubled back and no halves that foul
+    /// when slid apart.
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData("larynx_large.3mf", PartingMeshSweep.HeightField)]
+    [InlineData("larynx_small.3mf", PartingMeshSweep.HeightField)]
+    [InlineData("larynx_small.3mf", PartingMeshSweep.MouldLoft)]
+    [InlineData("chin.3mf", PartingMeshSweep.MouldLoft)]
+    [InlineData("nose.3mf", PartingMeshSweep.SkinBisector)]
+    public void TheViewsOwnRecipePartsASavedMould_WithNothingToWarnOf(string file, PartingMeshSweep sweep)
+    {
+        var engine = global::GeometryEngine.BspGeometryEngine.Create();
+
+        var opened = new Fabolus.Core.Features.MeshIO.ImportMesh(engine)
+            .Execute(Workspace.CreateEmpty(), AssetPath(System.IO.Path.Combine("3mf", file)));
+        Assert.True(opened.IsSuccess, opened.IsFailure ? opened.Error.Description : "");
+
+        var mould = MouldMesh.Create(opened.Value.GetActiveMesh().Value, opened.Value.GetActiveRecord().Value);
+        Assert.True(mould.IsSuccess, mould.IsFailure ? mould.Error.Description : "");
+
+        // The app's own parameters - not a copy of them.
+        var view = Recipe();
+        view.FlangeSweep = sweep;
+        Assert.Equal(sweep, view.MeshParameters.Sweep);
+
+        var applied = new PartingMeshFeature(engine).CutMouldReporting(mould.Value, view.LineParameters, view.MeshParameters);
+        Assert.True(applied.IsSuccess, applied.IsFailure ? $"{applied.Error.Code}: {applied.Error.Description}" : "");
+
+        Assert.True(applied.Value.Report.WasChecked);
+        Assert.False(applied.Value.Report.HasWarnings, applied.Value.Report.Describe());
+
+        var separated = engine.Evaluators.SeparateComponents(applied.Value.Mesh);
+        Assert.True(separated.IsSuccess);
+        IReadOnlyList<IMesh> pieces = separated.Value;
+        Assert.Equal(2, pieces.Count);
+
+        double whole = Volume(mould.Value.Mesh);
+        foreach (var piece in pieces)
+        {
+            double share = Volume(piece) / whole;
+            _out.WriteLine($"{file} / {sweep}: a half holding {share:P1} of the mould");
+            Assert.True(share > 0.2, $"a half is only {share:P1} of the mould");
+        }
+    }
+
+    /// <summary>
     /// And it still has to seal. A flatter face is only worth having if the flange still meets the
     /// body inside it all the way round: a rim point left outside is a hairline bridge of mould the
     /// cut leaves standing, holding the halves together.
