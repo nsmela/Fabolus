@@ -61,9 +61,9 @@ public class PartingScorecard
     private static readonly double[] TiltsDeg = [30.0, 60.0, 90.0];
 
     /// <summary>
-    /// A row of the scorecard: a sweep and, where it is not cut the way the first three are, what the
-    /// recipe changes. The first three are the baseline's rows and are scored exactly as they were; a
-    /// new way of cutting a sweep is a new row under a name of its own, never a change to one of them.
+    /// A row of the scorecard: a sweep and, where it is not cut the way the view cuts it, what the
+    /// recipe changes. The first three are the baseline's rows, kept under their names so a run can be
+    /// compared with it; a new way of cutting a sweep is a new row under a name of its own.
     /// </summary>
     private sealed record Variant(
         string Name, PartingMeshSweep Sweep, Func<PartingMeshParameters, PartingMeshParameters>? Adjust = null)
@@ -75,9 +75,11 @@ public class PartingScorecard
     [
         new("MouldLoft", PartingMeshSweep.MouldLoft),
         new("SurfaceSweep", PartingMeshSweep.SurfaceSweep),
+        // The bisector as it was cut before: stripped to a sheet and thickened. Kept for the comparison.
         new("SkinBisector", PartingMeshSweep.SkinBisector),
 
-        // The bisector cut with the solid its level set already is: no sheet stripped from it, no slab.
+        // The bisector as the view cuts it now, with the solid its level set already is: no sheet
+        // stripped from it, no slab.
         new("SkinBisectorSolid", PartingMeshSweep.SkinBisector, p => p with { SplitMethod = PartingSplitMethod.SideSolid }),
 
         // One height per point of the footprint, cut a half at a time. Its recipe is in MeshRecipe.
@@ -140,11 +142,12 @@ public class PartingScorecard
 
     private static PartingMeshParameters MeshRecipe(PartingMeshSweep sweep) => PartingMeshParameters.Default with
     {
-        // The axis is chosen for the surface that is going to be built on it. The loft and the other
-        // swept flanges take the direction the line's footprint is simplest from. The height field
+        // The axis is chosen for the surface that is going to be built on it. The loft and the
+        // marching sweep take the direction the line's footprint is simplest from. The height field
         // stays on the line's own best-fit normal: attempt a-04 put it on the axis chosen for it, and
         // on the one chosen for the loft, and it was steeper on both and further off the traced line.
-        AxisSource = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "fitted"
+        // So does the bisector, which fouled more on three bodies on the footprint's axis (c-02, c-03).
+        AxisSource = sweep == PartingMeshSweep.SkinBisector || (sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "fitted")
             ? PartingMeshAxisSource.PartingLine
             : PartingMeshAxisSource.LineFootprint,
         AxisFit = PartingAxisOptions.Default with
@@ -165,7 +168,9 @@ public class PartingScorecard
         HeightFieldHoldLine = HeightFieldHoldLine,
         HeightFieldLineToleranceMm = HeightFieldLineToleranceMm,
         Thickening = PartingMeshThickening.ExtrudeFacingFolds,
-        Loft = new PartingLoftOptions { SealBleedRing = true, Centre = PartingLoftCentre.LeastDoublingBack },
+        // The centre is left at the mean, as the view leaves it: the other choice moves it on
+        // larynx_large alone, which the loft does not part either way.
+        Loft = new PartingLoftOptions { SealBleedRing = true },
         Depth = PartingMeshParameters.DefaultDepth,
         FlangeMaxSlopeDeg = 80.0,
         NormalFollowMm = 100.0,

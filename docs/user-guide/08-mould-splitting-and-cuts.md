@@ -42,7 +42,11 @@ The line as you leave it is the line the mould is split along, and it is saved w
 Fabolus builds the parting mesh — the thin surface that will cut the mould — and shows it inside a see-through mould. It should pass cleanly through the mould on every side. Green is its outer face and red the inner; red where you expect green means a flipped or self-intersecting surface. If the body has internal holes, the panel says how many, and an additional parting mesh is generated for each.
 
 - **Cutter Thickness** (0.1–5.0 mm) sets how thick the cut is.
-- **Loft to the mould** builds the parting mesh by lofting out to a ring on the mould, which gives a much flatter mating face than marching along the body's normals.
+- **Parting Mesh** chooses the surface the halves meet on. Changing it clears the mesh; press **Back** then **Next** to rebuild it.
+    - **Loft to the mould** lofts out to a ring on the mould. It passes exactly through the parting line and is the one to start with.
+    - **Height field** has one height over every point, seen along the parting axis, so it cannot fold over itself and the halves cannot hook each other. Use it when the loft is refused, as on a larynx mould. It meets the body within a few tenths of a millimetre of the parting line, not exactly on it, and further off where the line crosses over itself.
+    - **Follow the body's normals** marches out along the body's surface, so the mating face carries the body's shape out to the mould wall.
+    - **Halfway between the skins** parts the mould where it is equally far from both sides of the body. It is much steeper, takes several seconds to build, and its halves often lock when pulled apart. The halves meet with no gap, so **Cutter Thickness** does not apply.
 
 ### Step 3 of 3: Split Result
 
@@ -54,7 +58,7 @@ Pressing **Next** cuts the mould and checks the result before showing it. Fabolu
 - the mould was changed away from the parting, which would include the cavity the bolus is cast in;
 - the parting mesh folds through itself, is not a clean closed solid, or its inner edge comes out of the body.
 
-When that happens, go **Back** and move the parting line where the message points, or choose a different parting mesh.
+When that happens, go **Back** and move the parting line where the message points, or choose a different parting mesh. **Height field** is the one to try first: it parts bodies the loft cannot.
 
 A split can also be accepted with a **Check before printing** note. It appears when the surface the halves meet on doubles back over itself, or when the halves overlap if slid apart along the parting axis. Either means the halves may lock together on the cast: the mould can still be printed, but may have to be worked or cut off, so it suits a material that can be dissolved or cut away. The same note is shown again when the split is applied.
 

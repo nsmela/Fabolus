@@ -98,6 +98,9 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
         Sweep = MeshSweep,
         SplitMethod = SplitMethod,
         Thickening = Thickening,
+        Loft = LoftOptions,
+        HeightFieldCellMm = HeightFieldCellMm,
+        HeightFieldHoldLine = HeightFieldHoldLine,
         Depth = CutterDepthMm,
         FlangeMaxSlopeDeg = FlangeMaxSlopeDeg,
         NormalFollowMm = NormalFollowMm,
@@ -126,11 +129,31 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     public PartingLineSource LineSource => PartingLineSource.ExtrusionBorder;
 
     /// <summary>
-    /// The parting line's own best-fit plane. Pairs with <see cref="LineSource"/> to settle the whole
-    /// parting from the body's geometry - see <see cref="PartingMeshAxisSource.PartingLine"/>. This is
-    /// what leaves the pull direction with nothing to decide but which half is called Positive.
+    /// The axis comes from the parting line alone, whichever surface is built on it. Pairs with
+    /// <see cref="LineSource"/> to settle the whole parting from the body's geometry, which is what
+    /// leaves the pull direction with nothing to decide but which half is called Positive.
+    ///
+    /// <para>
+    /// Which direction the line supplies depends on the surface. The loft and the marching sweep take
+    /// the direction the line's footprint is simplest from -
+    /// <see cref="PartingMeshAxisSource.LineFootprint"/>. The line's best-fit plane is seen edge-on
+    /// from its normal, but nothing says the loop is simple from there: chin's notch overhangs itself by
+    /// a few degrees, its footprint crossed itself, and the loft folded. Eight degrees away the same
+    /// line is a plain loop and the fold is gone. A body whose line is already simple from its fitted
+    /// normal keeps that normal exactly.
+    /// </para>
+    ///
+    /// <para>
+    /// The height field and the bisector stay on the best-fit plane -
+    /// <see cref="PartingMeshAxisSource.PartingLine"/>. A height field's slope follows how much the
+    /// line ranges in height, which that normal already makes least: on the footprint's axis it was
+    /// steeper on three bodies and further from the traced line on larynx_large (attempt a-04). The
+    /// bisector fouled more on three bodies there and less on none that passed.
+    /// </para>
     /// </summary>
-    public PartingMeshAxisSource MeshAxisSource => PartingMeshAxisSource.PartingLine;
+    public PartingMeshAxisSource MeshAxisSource => MeshSweep is PartingMeshSweep.HeightField or PartingMeshSweep.SkinBisector
+        ? PartingMeshAxisSource.PartingLine
+        : PartingMeshAxisSource.LineFootprint;
 
     /// <summary>
     /// The planar wavefront's footprint, but leaving the parting line along the body's own surface
@@ -155,7 +178,7 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
 
     /// <summary>The sweeps the view offers, in the order it lists them. Anything else asked for builds the loft.</summary>
     public static IReadOnlyList<PartingMeshSweep> OfferedSweeps { get; } =
-        [PartingMeshSweep.MouldLoft, PartingMeshSweep.SurfaceSweep, PartingMeshSweep.SkinBisector];
+        [PartingMeshSweep.MouldLoft, PartingMeshSweep.HeightField, PartingMeshSweep.SurfaceSweep, PartingMeshSweep.SkinBisector];
 
     /// <summary>
     /// Which flange the user picked: lofted to a ring on the mould, marched along the body's normals,
@@ -178,16 +201,28 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     /// </para>
     ///
     /// <para>
-    /// That 57/43 is what the cut leaves, not a split that passes <see cref="Verification"/>. Thickened,
-    /// the bisector crosses itself 41 times on larynx_large and on most other bodies has a few edges
-    /// where more than two faces meet, and a parting mesh like that is refused; the halves it did cut
-    /// there also lock when pulled. It stays offered because it is the only sweep with a chance on such
-    /// a body. Whether those edges and crossings come from the surface or from thickening it has not
-    /// been measured yet.
+    /// The bisector's halves lock when pulled on most bodies (larynx_large by 2,340 mm3), which the
+    /// check warns of and does not refuse. What it used to be refused for - a parting mesh that crossed
+    /// itself or was not a clean solid - came from stripping its solid to a sheet and thickening that,
+    /// not from the surface, and it is no longer cut that way: see <see cref="SplitMethod"/>.
+    /// </para>
+    ///
+    /// <para>
+    /// The height field - <see cref="PartingMeshSweep.HeightField"/> - is the surface for a body the
+    /// loft is refused on. It has one height over each point of the plane across the axis, so it cannot
+    /// turn over, lie over itself or leave halves that hook, on any body: all eight measured moulds
+    /// part on it with nothing turned over and nothing fouling, larynx_large included, which nothing
+    /// else parts cleanly. It is not the default because it does not pass exactly through the traced
+    /// line. It meets the body within a few tenths of a millimetre of it on average (0.07 to 0.81 mm
+    /// over the eight, 6.5 mm at worst on larynx_large, where the line crosses over itself and no
+    /// single height can follow both strands), and on chin, scalp and larynx_small the loft's mating
+    /// face is now the flatter of the two.
     /// </para>
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MeshSweep))]
+    [NotifyPropertyChangedFor(nameof(MeshAxisSource))]
+    [NotifyPropertyChangedFor(nameof(SplitMethod))]
     private PartingMeshSweep _flangeSweep = PartingMeshSweep.MouldLoft;
 
     partial void OnFlangeSweepChanged(PartingMeshSweep value)
@@ -285,16 +320,35 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     public const int NormalSmoothingPasses = 5;
 
     /// <summary>
-    /// Subtract, then separate the pieces.
+    /// How the mould is cut, which follows from the surface: each is cut the one way that leaves it
+    /// what step two showed.
     ///
     /// <para>
-    /// Pairs with <see cref="MeshSweep"/>: the half-space split builds its own tool from the flange
-    /// surface rather than cutting with the slab on screen, so pointing this at the planar flange
-    /// while step two shows the slab would have the user approving one solid and receiving another.
-    /// The two move together or not at all.
+    /// The loft and the marching sweep are open sheets, thickened into the slab on screen, subtracted,
+    /// and the pieces separated - <see cref="PartingSplitMethod.SeveredComponents"/>.
+    /// </para>
+    ///
+    /// <para>
+    /// The height field is cut a half at a time, each half the mould's share of everything under or
+    /// over the surface - <see cref="PartingSplitMethod.ShiftedHalfSpaces"/>. The slab on screen is the
+    /// gap between those two tools, so it is exactly what the cut removes.
+    /// </para>
+    ///
+    /// <para>
+    /// The bisector is already the boundary of a solid, and is cut with that solid:
+    /// one half is the mould outside it, the other the mould inside it -
+    /// <see cref="PartingSplitMethod.SideSolid"/>. Thickening its sheet instead is what made a parting
+    /// mesh that crossed itself up to 260 times and was refused on seven of the eight measured bodies;
+    /// cut this way none is. The slab step two draws for it marks where that surface runs. The halves
+    /// meet on it with no gap, so the cutter thickness does not apply to this one.
     /// </para>
     /// </summary>
-    public PartingSplitMethod SplitMethod => PartingSplitMethod.SeveredComponents;
+    public PartingSplitMethod SplitMethod => MeshSweep switch
+    {
+        PartingMeshSweep.HeightField => PartingSplitMethod.ShiftedHalfSpaces,
+        PartingMeshSweep.SkinBisector => PartingSplitMethod.SideSolid,
+        _ => PartingSplitMethod.SeveredComponents,
+    };
 
     /// <summary>
     /// Copy the flange to two sheets and wall the gap - <see cref="PartingMeshThickening.Extrude"/>.
@@ -309,8 +363,40 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     /// them out reaches a clean cutter without the grid, so the wall is free to be thin again - see
     /// <see cref="PartingMeshFeature.ExtrudeFlange"/>.
     /// </para>
+    ///
+    /// <para>
+    /// Facing the folds - <see cref="PartingMeshThickening.ExtrudeFacingFolds"/>. Plain extrusion moves
+    /// each vertex along its area-weighted normal, and along a sharp fold that normal leans more than a
+    /// right angle from the smaller faces, so the copy comes out through a face it belongs to. That is
+    /// where all 75 crossings of larynx_small's loft cutter came from, off a surface with none. A vertex
+    /// at such a fold is moved along the direction that faces every face round it instead; every other
+    /// vertex moves exactly as before, so a surface without a fold gives the identical cutter.
+    /// </para>
     /// </summary>
-    public PartingMeshThickening Thickening => PartingMeshThickening.Extrude;
+    public PartingMeshThickening Thickening => PartingMeshThickening.ExtrudeFacingFolds;
+
+    /// <summary>
+    /// The loft's inner ring is kept inside the body where the wall is thinner than the ring is deep -
+    /// <see cref="PartingLoftOptions.SealBleedRing"/>. The ring starts 2.5 mm into the body along its
+    /// normal; where larynx_small is about a millimetre thick that put it out of the far side and left
+    /// a bridge across the parting, which is a refused split. A ring point already well inside is not
+    /// moved. The loft's centre is left where it was: the alternative changes one body, which the loft
+    /// cannot part either way.
+    /// </summary>
+    public PartingLoftOptions LoftOptions { get; } = new() { SealBleedRing = true };
+
+    /// <summary>
+    /// The height field's grid, in mm. One millimetre is what all eight measured moulds part on; a
+    /// finer grid was not measured.
+    /// </summary>
+    public const double HeightFieldCellMm = 1.0;
+
+    /// <summary>
+    /// The height field is held to the parting line everywhere. Letting it go where the line climbs
+    /// past the print limit flattens the gentle bodies a little and leaves slivers between the halves
+    /// on both larynx moulds and scalp, so it is off (attempt a-02).
+    /// </summary>
+    public const bool HeightFieldHoldLine = true;
 
     /// <summary>
     /// Check the split before it is shown and before it is committed -
@@ -1318,8 +1404,9 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
             // axis, and the bisector has no rim of that kind - it runs on inside the body - so every
             // boundary point the footprint happens to take in would be drawn as a breach. Measured on
             // larynx_large, 186 of them on a surface that cuts the mould cleanly in two.
+            // Nor for the height field, which has no inner rim at all: it carries on through the body.
             IReadOnlyList<FlangeSealPoint>? seal = null;
-            if (meshParameters.Sweep != PartingMeshSweep.SkinBisector)
+            if (meshParameters.Sweep is not (PartingMeshSweep.SkinBisector or PartingMeshSweep.HeightField))
             {
                 var inspected = _partingMeshFeature.InspectFlangeSeal(_flangeSurface, body, partingLine, meshParameters);
                 if (inspected.IsSuccess) seal = inspected.Value;
@@ -1335,6 +1422,14 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
             _messenger.Send(new IsLoadingMessage(false));
         }
     }
+
+    /// <summary>
+    /// What to try when a split is refused: the height field, which parts every body measured, from
+    /// any other surface. Nothing is suggested from the height field itself.
+    /// </summary>
+    internal static string OtherSurfaceHint(PartingMeshSweep refused) => refused == PartingMeshSweep.HeightField
+        ? string.Empty
+        : " Go back a step and try \"Height field\" under Parting Mesh: it cannot fold over itself.";
 
     /// <summary>
     /// Cuts the mould with the parting mesh as currently built, producing both halves. Skipped when
@@ -1385,15 +1480,23 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
             // The checked split, which is what the recipe asks for. It is the same route Apply takes,
             // so the halves reviewed here are the halves committed - and a cut that did not sever, or
             // severed wrongly, is refused here with its reason instead of being drawn as two halves.
+            // Each surface by its own route - see SplitMethod - and each held to the same check.
+            bool severed = meshParameters.SplitMethod == PartingSplitMethod.SeveredComponents;
+            bool halfSpaces = meshParameters.SplitMethod == PartingSplitMethod.ShiftedHalfSpaces
+                && meshParameters.Sweep == PartingMeshSweep.HeightField;
+            bool sideSolid = meshParameters.SplitMethod == PartingSplitMethod.SideSolid;
+
             if (meshParameters.Verification == PartingSplitVerification.Checked
-                && meshParameters.SplitMethod == PartingSplitMethod.SeveredComponents
+                && (severed || halfSpaces || sideSolid)
                 && surface is not null && body is not null)
             {
                 var verified = await Task.Run(() =>
-                    _partingMeshFeature.SplitVerified(mould, surface, body, partingLine, meshParameters));
+                    sideSolid ? _partingMeshFeature.SplitBySideSolid(mould, partingLine, meshParameters)
+                    : halfSpaces ? _partingMeshFeature.SplitHeightFieldVerified(mould, surface, body, meshParameters)
+                    : _partingMeshFeature.SplitVerified(mould, surface, body, partingLine, meshParameters));
                 if (verified.IsFailure)
                 {
-                    _alert.ShowError($"The split was not accepted. {verified.Error.Description}");
+                    _alert.ShowError($"The split was not accepted. {verified.Error.Description}{OtherSurfaceHint(meshParameters.Sweep)}");
                     return false;
                 }
 

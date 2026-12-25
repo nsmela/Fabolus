@@ -135,11 +135,11 @@ public class PartingSplitRecipeEndToEndTests
     {
         var p = Recipe().MeshParameters;
 
-        Assert.Equal(PartingMeshThickening.Extrude, p.Thickening);
+        Assert.Equal(PartingMeshThickening.ExtrudeFacingFolds, p.Thickening);
         Assert.Equal(0.1, p.Depth);
         Assert.Equal(PartingMeshSweep.MouldLoft, p.Sweep);
         Assert.Equal(PartingSplitMethod.SeveredComponents, p.SplitMethod);
-        Assert.Equal(PartingMeshAxisSource.PartingLine, p.AxisSource);
+        Assert.Equal(PartingMeshAxisSource.LineFootprint, p.AxisSource);
         Assert.Equal(PartingLineSource.ExtrusionBorder, Recipe().LineParameters.Source);
     }
 

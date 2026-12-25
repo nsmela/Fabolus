@@ -28,10 +28,26 @@ public class PartingSplitViewModelTests
         Assert.Equal(PartingLineSource.ExtrusionBorder, CreateViewModel().LineSource);
     }
 
+    /// <summary>
+    /// The axis always comes from the line, never from the pull direction, and which of the line's two
+    /// answers is used follows the surface: the footprint's simplest direction for the flanges that fold
+    /// when the footprint crosses itself, the best-fit plane for the two surfaces it made worse.
+    /// </summary>
     [Fact]
-    public void OpensOnAPartingMeshBuiltOnThePartingLinesOwnPlane()
+    public void TakesTheAxisFromTheLine_ChosenForTheSurfaceBuiltOnIt()
     {
-        Assert.Equal(PartingMeshAxisSource.PartingLine, CreateViewModel().MeshAxisSource);
+        var viewModel = CreateViewModel();
+        Assert.Equal(PartingMeshAxisSource.LineFootprint, viewModel.MeshAxisSource);
+        Assert.Equal(PartingMeshAxisSource.LineFootprint, viewModel.MeshParameters.AxisSource);
+
+        viewModel.FlangeSweep = PartingMeshSweep.SurfaceSweep;
+        Assert.Equal(PartingMeshAxisSource.LineFootprint, viewModel.MeshParameters.AxisSource);
+
+        viewModel.FlangeSweep = PartingMeshSweep.HeightField;
+        Assert.Equal(PartingMeshAxisSource.PartingLine, viewModel.MeshParameters.AxisSource);
+
+        viewModel.FlangeSweep = PartingMeshSweep.SkinBisector;
+        Assert.Equal(PartingMeshAxisSource.PartingLine, viewModel.MeshParameters.AxisSource);
     }
 
 
@@ -64,8 +80,20 @@ public class PartingSplitViewModelTests
     public void BuildsAThinExtrudedCutter()
     {
         var parameters = CreateViewModel().MeshParameters;
-        Assert.Equal(PartingMeshThickening.Extrude, parameters.Thickening);
+        Assert.Equal(PartingMeshThickening.ExtrudeFacingFolds, parameters.Thickening);
         Assert.Equal(0.1, parameters.Depth);
+    }
+
+    /// <summary>
+    /// The loft's ring is sealed through a thin wall for new work and not in the record, whose default
+    /// is what a saved split replays with.
+    /// </summary>
+    [Fact]
+    public void SealsTheLoftsRingThroughAThinWall_WhereTheRecordDoesNot()
+    {
+        Assert.True(CreateViewModel().MeshParameters.Loft.SealBleedRing);
+        Assert.False(PartingMeshParameters.Default.Loft.SealBleedRing);
+        Assert.Equal(PartingMeshParameters.Default.Loft.Centre, CreateViewModel().MeshParameters.Loft.Centre);
     }
 
     /// <summary>
@@ -93,9 +121,9 @@ public class PartingSplitViewModelTests
     ///
     /// <para>
     /// Lofted to the mould by default, so the mating face takes its shape from the mould rather than
-    /// carrying the body's undulation; the marching sweep and the skin bisector are the other two
-    /// choices. Whichever is picked the cut is the thin severing one, which is what step two shows -
-    /// and the only one the bisector can cut with.
+    /// carrying the body's undulation; the marching sweep is the other open sheet. Either is cut the
+    /// thin severing way, which is what step two shows. The height field and the skin bisector are
+    /// cut their own ways - see <see cref="CutsEachSurfaceTheWayItIsBuilt"/>.
     /// </para>
     /// </summary>
     [Fact]
@@ -109,13 +137,51 @@ public class PartingSplitViewModelTests
         Assert.Equal(PartingMeshSweep.SurfaceSweep, viewModel.MeshSweep);
         Assert.Equal(PartingMeshSweep.SurfaceSweep, viewModel.MeshParameters.Sweep);
 
-        viewModel.FlangeSweep = PartingMeshSweep.SkinBisector;
-        Assert.Equal(PartingMeshSweep.SkinBisector, viewModel.MeshParameters.Sweep);
         Assert.Equal(PartingSplitMethod.SeveredComponents, viewModel.MeshParameters.SplitMethod);
     }
 
     /// <summary>
-    /// Only the three sweeps the view lists can reach the recipe. The planar ones are still in the
+    /// The two surfaces that are not open sheets are each cut their own way, and the recipe has to say
+    /// so, because Apply cuts from the recipe alone. The height field is cut a half at a time by the
+    /// two solids on either side of it. The bisector is cut by the solid it is the boundary of, which
+    /// is what stopped its parting mesh being refused for crossing itself.
+    /// </summary>
+    [Fact]
+    public void CutsEachSurfaceTheWayItIsBuilt()
+    {
+        var viewModel = CreateViewModel();
+
+        viewModel.FlangeSweep = PartingMeshSweep.HeightField;
+        Assert.Equal(PartingMeshSweep.HeightField, viewModel.MeshParameters.Sweep);
+        Assert.Equal(PartingSplitMethod.ShiftedHalfSpaces, viewModel.MeshParameters.SplitMethod);
+        Assert.True(viewModel.MeshParameters.HeightFieldHoldLine);
+        Assert.Equal(PartingSplitVerification.Checked, viewModel.MeshParameters.Verification);
+
+        viewModel.FlangeSweep = PartingMeshSweep.SkinBisector;
+        Assert.Equal(PartingMeshSweep.SkinBisector, viewModel.MeshParameters.Sweep);
+        Assert.Equal(PartingSplitMethod.SideSolid, viewModel.MeshParameters.SplitMethod);
+
+        viewModel.FlangeSweep = PartingMeshSweep.MouldLoft;
+        Assert.Equal(PartingSplitMethod.SeveredComponents, viewModel.MeshParameters.SplitMethod);
+    }
+
+    /// <summary>
+    /// A refused split says what to try next, and the height field is what to try: it parts every body
+    /// measured. From the height field itself there is nothing further to suggest.
+    /// </summary>
+    [Fact]
+    public void ARefusedSplitPointsAtTheHeightField_UnlessItWasTheHeightField()
+    {
+        Assert.Contains("Height field", PartingSplitViewModel.OtherSurfaceHint(PartingMeshSweep.MouldLoft));
+        Assert.Contains("Height field", PartingSplitViewModel.OtherSurfaceHint(PartingMeshSweep.SkinBisector));
+        Assert.Equal(string.Empty, PartingSplitViewModel.OtherSurfaceHint(PartingMeshSweep.HeightField));
+
+        // And it is only worth suggesting because the view offers it.
+        Assert.Contains(PartingMeshSweep.HeightField, PartingSplitViewModel.OfferedSweeps);
+    }
+
+    /// <summary>
+    /// Only the four sweeps the view lists can reach the recipe. The planar ones are still in the
     /// enum for older save files, but picking one here would build a flange nothing on screen offers.
     /// </summary>
     [Fact]
@@ -138,7 +204,8 @@ public class PartingSplitViewModelTests
         foreach (var name in new[]
                  { nameof(PartingSplitViewModel.LineSource), nameof(PartingSplitViewModel.MeshAxisSource),
                    nameof(PartingSplitViewModel.MeshSweep), nameof(PartingSplitViewModel.SplitMethod),
-                   nameof(PartingSplitViewModel.Thickening), nameof(PartingSplitViewModel.Verification) })
+                   nameof(PartingSplitViewModel.Thickening), nameof(PartingSplitViewModel.LoftOptions),
+                   nameof(PartingSplitViewModel.Verification) })
         {
             Assert.False(type.GetProperty(name)!.CanWrite, $"{name} must not be settable from the view");
         }

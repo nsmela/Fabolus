@@ -5,7 +5,26 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Parting split (experimental): a fourth parting mesh, **Height field**. It has one height over
+  every point seen along the parting axis, so it cannot fold over itself and the halves cannot
+  hook each other. It parts all eight test bodies with nothing doubled back and nothing
+  overlapping when slid apart, larynx_large and larynx_small included. It meets the body within a
+  few tenths of a millimetre of the parting line, not exactly on it (6.5 mm at worst on
+  larynx_large, where the line crosses over itself). **Loft to the mould** stays the default; a
+  refused split now suggests **Height field**.
+
 ### Changed
+
+- Parting split: **Loft to the mould** now parts chin without a warning and larynx_small without
+  being refused. The parting axis is taken from the direction the parting line's outline is
+  simplest from, the loft's inner ring is kept inside the body where the wall is thin, and the
+  cutter no longer crosses itself at a sharp fold. larynx_large is still refused with the loft.
+- Parting split: **Halfway between the skins** is cut with the solid its surface bounds, so it is
+  no longer refused for a parting mesh that crosses itself or is not a clean solid. Its halves
+  still lock when pulled apart on most bodies, which is shown as a **Check before printing** note.
+  The halves meet with no gap, so **Cutter Thickness** does not apply to it.
 
 - Parting split (experimental): a split is checked before it is shown in step 3 and again before
   it is added to the workspace. One that is wrong is refused with the reason, where it used to
@@ -17,9 +36,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - When the halves would lock together - the surface they meet on doubles back, or they overlap
   when slid apart - the split is still made, with a **Check before printing** note beside the
   result and again when it is applied.
-- The check refuses some splits 1.1.0 returned. On the test bodies, **Halfway between the skins**
-  is refused on all but one, because its parting mesh has edges where more than two faces meet,
-  and larynx_large and larynx_small are refused with every parting mesh.
+- The check refuses some splits 1.1.0 returned: on the test bodies, larynx_large with **Loft to
+  the mould** and with **Follow the body's normals**.
 - A project saved with an earlier version reopens with the split it was saved with. The check
   applies to splits made from now on.
 
