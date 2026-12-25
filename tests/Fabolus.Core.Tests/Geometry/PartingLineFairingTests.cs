@@ -1,0 +1,166 @@
+using Fabolus.Core.Geometry;
+using FluentAssertions;
+using Xunit;
+
+namespace Fabolus.Core.Tests.Geometry;
+
+/// <summary>
+/// What <see cref="PartingLineFairing"/> promises, on curves whose answer is known without a mesh: a
+/// wobble is removed or kept by its length along the curve and by nothing else, and the line never
+/// leaves the share of the wall it was given however much straighter it could be outside it.
+/// </summary>
+public class PartingLineFairingTests
+{
+    private const double Radius = 40.0;
+
+    /// <summary>A circle in the plane z = <paramref name="height"/>, wobbling up and down it.</summary>
+    private static Vector3[] Ring(int count, double height = 0.0, double amplitude = 0.0, double wavelengthMm = 1.0)
+    {
+        var points = new Vector3[count];
+        double perimeter = Math.Tau * Radius;
+        for (int i = 0; i < count; i++)
+        {
+            double angle = Math.Tau * i / count;
+            double along = perimeter * i / count;
+            points[i] = new Vector3(
+                Radius * Math.Cos(angle), Radius * Math.Sin(angle),
+                height + (amplitude * Math.Sin(Math.Tau * along / wavelengthMm)));
+        }
+
+        return points;
+    }
+
+    /// <summary>The wobble is a whole number of waves round the ring, so the loop closes on itself.</summary>
+    private static double WholeWaves(double roughlyMm)
+    {
+        double perimeter = Math.Tau * Radius;
+        return perimeter / Math.Round(perimeter / roughlyMm);
+    }
+
+    private static double Swing(IEnumerable<Vector3> points) => points.Max(p => Math.Abs(p.Z));
+
+    [Fact]
+    public void ACircleIsLeftWhereItIs()
+    {
+        var circle = Ring(126);
+
+        var fair = PartingLineFairing.FairFree(circle, PartingLineFairingOptions.Default.LengthMm);
+
+        fair.Should().HaveCount(circle.Length);
+        for (int i = 0; i < circle.Length; i++)
+            fair[i].DistanceTo(circle[i]).Should().BeLessThan(0.01, "a curve with no short wobble has nothing to lose");
+    }
+
+    [Fact]
+    public void AShortWobbleIsRemoved_AndALongBendIsKept()
+    {
+        double length = PartingLineFairingOptions.Default.LengthMm;
+
+        var jitter = Ring(126, amplitude: 0.4, wavelengthMm: WholeWaves(6.0));
+        var sweep = Ring(126, amplitude: 2.0, wavelengthMm: WholeWaves(60.0));
+
+        Swing(PartingLineFairing.FairFree(jitter, length)).Should().BeLessThan(0.04,
+            "a wave a few millimetres long is what a trace on a coarse mesh leaves behind");
+        Swing(PartingLineFairing.FairFree(sweep, length)).Should().BeGreaterThan(1.9,
+            "a bend several centimetres long is the rim's own");
+    }
+
+    [Theory]
+    [InlineData(8.0)]
+    [InlineData(16.0)]
+    [InlineData(30.0)]
+    public void WhatIsKept_DependsOnTheWobblesLength_NotOnHowFinelyTheLoopIsSampled(double roughlyMm)
+    {
+        double length = PartingLineFairingOptions.Default.LengthMm;
+        double wavelength = WholeWaves(roughlyMm);
+
+        double coarse = Swing(PartingLineFairing.FairFree(Ring(126, amplitude: 1.0, wavelengthMm: wavelength), length));
+        double fine = Swing(PartingLineFairing.FairFree(Ring(378, amplitude: 1.0, wavelengthMm: wavelength), length));
+
+        // A count of smoothing passes does three times as much to the loop sampled three times as
+        // finely. A length does the same to both.
+        fine.Should().BeApproximately(coarse, 0.05);
+    }
+
+    [Fact]
+    public void WithNoWallAndNoSurface_FairingIsTheFreeCurve()
+    {
+        var loop = Ring(126, amplitude: 0.5, wavelengthMm: WholeWaves(9.0));
+
+        var fair = PartingLineFairing.Fair(loop, band: null, out var report);
+        var free = PartingLineFairing.FairFree(loop, PartingLineFairingOptions.Default.LengthMm);
+
+        report.Points.Should().Be(loop.Length);
+        report.Bounded.Should().Be(0);
+        for (int i = 0; i < loop.Length; i++)
+            fair[i].DistanceTo(free[i]).Should().BeLessThan(0.01);
+    }
+
+    [Fact]
+    public void TheLineStaysInsideItsShareOfTheWall_WhereAStraighterOneWouldRunToItsEdge()
+    {
+        // A wall five millimetres wide round a cylinder, and a rim that steps up it by its own width
+        // over a few millimetres: a step far too short for the stiff line to follow.
+        const double width = 5.0;
+        const int count = 126;
+
+        Vector3[] Stepped(double offset)
+        {
+            var points = Ring(count, height: offset);
+            for (int i = 0; i < count; i++)
+            {
+                double angle = Math.Tau * i / count;
+                double step = width / (1.0 + Math.Exp(-(angle - Math.PI) * Radius / 1.5));
+                points[i] = new Vector3(points[i].X, points[i].Y, offset + step);
+            }
+
+            return points;
+        }
+
+        var band = new PartingBand(
+            new RidgeContour(Stepped(0.0), IsClosed: true),
+            new RidgeContour(Stepped(width), IsClosed: true));
+        var middle = Stepped(width / 2.0);
+
+        var stiff = PartingLineFairingOptions.Default with { LengthMm = 12.0 };
+        var held = PartingLineFairing.Fair(middle, band, out var report, stiff with { WallShare = 0.5 });
+        var loose = PartingLineFairing.Fair(middle, band, out _, stiff with { WallShare = 0.0 });
+
+        double Furthest(Vector3[] line) => line.Max(p =>
+        {
+            var a = PartingBand.Closest(p, band.First).Point;
+            var b = PartingBand.Closest(p, band.Second).Point;
+            var chord = b - a;
+            return Math.Abs(((p - a).Dot(chord) / chord.LengthSquared) - 0.5);
+        });
+
+        double free = Furthest(loose);
+        double bound = Furthest(held);
+
+        free.Should().BeGreaterThan(0.4, "with no bound the stiff line cuts the step and runs along the crease");
+        bound.Should().BeLessThan(0.3, $"half the wall is a quarter either side of its middle (unbound it went {free:F2})");
+        report.HeldByWall.Should().BeGreaterThan(0, "the line is on its bound where the wall turns");
+        report.HeldAt.Should().HaveCount(report.HeldByWall);
+    }
+
+    [Fact]
+    public void FairingKeepsThePointCount_AndGivesTheSameAnswerTwice()
+    {
+        var loop = Ring(97, amplitude: 0.5, wavelengthMm: WholeWaves(7.0));
+
+        var once = PartingLineFairing.Fair(loop, band: null, out _);
+        var twice = PartingLineFairing.Fair(loop, band: null, out _);
+
+        once.Should().HaveCount(loop.Length);
+        once.Should().Equal(twice);
+    }
+
+    [Fact]
+    public void ALoopTooShortToFair_IsReturnedAsItWas()
+    {
+        var loop = Ring(6);
+
+        PartingLineFairing.Fair(loop, band: null, out var report).Should().Equal(loop);
+        report.Should().Be(PartingLineFairingReport.None);
+    }
+}

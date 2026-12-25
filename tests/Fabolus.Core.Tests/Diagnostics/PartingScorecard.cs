@@ -134,11 +134,41 @@ public class PartingScorecard
 
     // The recipe PartingSplitViewModel fixes for new work. Mirrored rather than referenced because the
     // view model lives in the WPF assembly, which this project does not load.
-    private static PartingLineParameters LineRecipe => new()
+    private static PartingLineParameters LineRecipe
     {
-        Source = PartingLineSource.ExtrusionBorder,
-        PullDirection = Vector3.UnitY,
-    };
+        get
+        {
+            // The view's fairing, unless FABOLUS_LINE_FAIRING asks for another: "off" for the line as
+            // it was traced before fairing existed, or "length,wall share,off the surface" in mm,
+            // share, mm - which is how one attempt is recorded at several settings of the bounds.
+            var fairing = PartingLineFairingOptions.Default;
+            string? asked = Environment.GetEnvironmentVariable("FABOLUS_LINE_FAIRING")?.Trim();
+            if (!string.IsNullOrEmpty(asked))
+            {
+                if (asked.Equals("off", StringComparison.OrdinalIgnoreCase))
+                {
+                    fairing = null;
+                }
+                else
+                {
+                    var parts = asked.Split(',')
+                        .Select(p => double.Parse(p.Trim(), System.Globalization.CultureInfo.InvariantCulture))
+                        .ToArray();
+
+                    if (parts.Length > 0) fairing = fairing with { LengthMm = parts[0] };
+                    if (parts.Length > 1) fairing = fairing with { WallShare = parts[1] };
+                    if (parts.Length > 2) fairing = fairing with { SurfaceToleranceMm = parts[2] };
+                }
+            }
+
+            return new()
+            {
+                Source = PartingLineSource.ExtrusionBorder,
+                PullDirection = Vector3.UnitY,
+                Fairing = fairing,
+            };
+        }
+    }
 
     private static PartingMeshParameters MeshRecipe(PartingMeshSweep sweep) => PartingMeshParameters.Default with
     {

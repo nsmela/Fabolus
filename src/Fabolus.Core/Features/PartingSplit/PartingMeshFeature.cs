@@ -99,7 +99,7 @@ public sealed class PartingMeshFeature
         // both the interactive path and SplitCommand's replay come through, so routing it anywhere
         // else would let a saved split rebuild itself from a different line than the one approved.
         if (parameters.Source == PartingLineSource.ExtrusionBorder)
-            return GeneratePartingLineFromThickness(body, parameters.ThicknessOptions);
+            return GeneratePartingLineFromThickness(body, parameters.ThicknessOptions, fairing: parameters.Fairing);
 
         if (parameters.PullDirection == Vector3.Zero) return MeshErrors.InvalidPullDirection;
 
@@ -210,9 +210,15 @@ public sealed class PartingMeshFeature
     /// centring at all, deliberately - a caller that wants the raw trace wants
     /// <see cref="ThicknessParting.Trace"/>, which is public and is what this is built on.
     /// </param>
+    /// <param name="fairing">
+    /// How the finished trace is made fair - see <see cref="PartingLineFairing"/>. Null leaves the
+    /// line exactly as the stages above return it, which is what every recipe written before fairing
+    /// existed asks for.
+    /// </param>
     public Result<PartingLine> GeneratePartingLineFromThickness(
         BodyMesh body, ThicknessPartingOptions? options = null,
-        PartingLineCentringOptions? centring = null)
+        PartingLineCentringOptions? centring = null,
+        PartingLineFairingOptions? fairing = null)
     {
         if (body is null) return MeshErrors.NullSource;
 
@@ -267,13 +273,24 @@ public sealed class PartingMeshFeature
         // is a step any of them can inherit, and a repair gated on which source produced the line would
         // stop working the moment the source changed. It also only ever moves the line towards the
         // middle, which is why it does not run into the objection above.
-        return PartingLineTreatment.Apply(
+        var treated = PartingLineTreatment.Apply(
             placed, walls,
             PartingLineTreatmentOptions.Default with
             {
                 PolishPasses = Scale(PartingLineTreatmentOptions.Default.PolishPasses, relaxation),
             },
             held);
+
+        // Fairing comes last and takes the treated line as its measurement of where the middle of the
+        // wall runs. That is what the stages above are good at: over a few centimetres the line they
+        // return is centred to within a hundredth of the wall. What they cannot give is a line that is
+        // smooth between neighbouring samples, because each of them places a point by something local
+        // - a crease found on mesh edges, a walk steered by facet normals, a projection onto a face -
+        // and every one of those is uncertain by about as much as the wobble it leaves. Only the line's
+        // own length can say which is which, so that is where the question is put.
+        return fairing is null
+            ? treated
+            : PartingLineFairing.Fair(treated, walls, fairing, held);
     }
 
     /// <summary>
@@ -1828,6 +1845,18 @@ public sealed record PartingLineParameters
 
     /// <summary>Settings for the border trace; ignored unless <see cref="Source"/> selects it.</summary>
     public ThicknessPartingOptions ThicknessOptions { get; init; } = ThicknessPartingOptions.Default;
+
+    /// <summary>
+    /// How the border trace is made fair once it has been traced - see <see cref="PartingLineFairing"/>.
+    /// Ignored unless <see cref="Source"/> is <see cref="PartingLineSource.ExtrusionBorder"/>, and by a
+    /// line settled by hand, which is used as it was left.
+    ///
+    /// <para>
+    /// Null is the default and what every recipe written before this carries, so those rebuild the
+    /// line they were saved with, point for point. The view sets it for new work.
+    /// </para>
+    /// </summary>
+    public PartingLineFairingOptions? Fairing { get; init; }
 
     /// <summary>
     /// The direction the two halves are pulled apart along. Still meaningful when
