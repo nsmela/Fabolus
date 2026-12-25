@@ -7,7 +7,7 @@ How each claim is sourced:
 | Tag | Meaning |
 |---|---|
 | **[code]** | Read in the source today, at `9acc9a8`. |
-| **[baseline]** | `docs/split-mould/attempts/00-baseline/` (`scorecard.md` and one JSON per body). Measured today by the orchestrator's scorecard run, commit `65927a0`. Not run by me. |
+| **[baseline]** | `docs/split-mould/attempts/00-baseline/` (`scorecard.md` and one JSON per body). Measured today by the orchestrator's scorecard run, commit `81fe1e6`. Not run by me. |
 | **[handover]** | `docs/parting-split-handover.md` on `origin/claude/parting-handover` (`699b229`), written 2026-11-12. |
 | **[strategy-report]** | `docs/parting-strategy-report.md`. |
 | **[PR #n]**, **[commit x]** | The pull request's description on GitHub; the commit. |

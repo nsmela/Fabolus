@@ -1,7 +1,7 @@
 # a-03 held to the nearest point of the line
 
 Track A. Height-field sweep only, all eight bodies (`--sweep HeightField`), compared against a-01. The
-other sweeps' code has not changed since a-01. Code: commit `e55dd3e`.
+other sweeps' code has not changed since a-01. Code: commit `f052db9`.
 
 Run with `FABOLUS_HEIGHTFIELD_LINE_TOLERANCE=0`. The recipe in the code stays at a-01's setting (null: the
 loosest hold), because this attempt is not kept.

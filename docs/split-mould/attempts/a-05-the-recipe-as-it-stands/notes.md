@@ -1,6 +1,6 @@
 # a-05 the recipe as it stands
 
-Track A. Full eight-body run, every sweep, against the baseline. Code: commit `276fe4d`. Nothing new is
+Track A. Full eight-body run, every sweep, against the baseline. Code: commit `389e7ae`. Nothing new is
 tried here: it is the one scorecard that shows Track C's final recipe for the swept flanges and Track A's
 for the height field side by side, after a-04 put the height field back on the line's fitted normal.
 

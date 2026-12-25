@@ -1,7 +1,7 @@
 # a-04 the combination: Track C's axis under the height field
 
-Track A. Full eight-body run, every sweep, compared against a-01. Code: commit `979b08c`, which is
-`track/split-mould-c` at `34deb3e` (attempt c-03, C's final) merged into this branch.
+Track A. Full eight-body run, every sweep, compared against a-01. Code: commit `84c47b3`, which is
+`track/split-mould-c` at `3e89315` (attempt c-03, C's final) merged into this branch.
 
 ## Idea
 

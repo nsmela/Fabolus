@@ -4,7 +4,7 @@ Track B, second recorded attempt. Full eight-body run, every sweep. Two new scor
 **Bisector, solid** and **Membrane**. The three existing rows are cell for cell the baseline
 (`scorecard-delta.md`: 0 better, 0 worse).
 
-The run was made at commit `60d7b22`. The commit that carries this folder differs from it in one
+The run was made at commit `2ae6e19`. The commit that carries this folder differs from it in one
 thing that touches no verdict: how undercut columns are counted (see "What a height field cannot
 follow"). The axis scan below (`axis-scan.txt`) was run with the code as committed here.
 
@@ -41,7 +41,7 @@ and by thickening that sheet along its normals. So do neither.
 - Scorecard: rows `SkinBisectorSolid` and `SkinMembrane`; a table of what the membrane could not
   follow. Diagnostics `SkinMembraneSweep`, `SkinAxisScan`.
 - Tests: `SideSolidSplitTests` (7), `SkinMembraneTests` (11), real engine.
-- Taken from Track C, unchanged: `src/Fabolus.Core/Geometry/PartingAxisFit.cs` as at `987bd43`, used
+- Taken from Track C, unchanged: `src/Fabolus.Core/Geometry/PartingAxisFit.cs` as at `29689d2`, used
   only by the `SkinAxisScan` diagnostic to score the directions the line alone would pick.
 - No default of `PartingMeshParameters` or `PartingLineParameters` changed.
 - `build/geometryengine.sha` is not moved. The membrane route needs GE `5863e0a`; the side-solid route
