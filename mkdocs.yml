@@ -8,6 +8,7 @@ edit_uri: edit/dev/docs/
 exclude_docs: |
   README.md
   parting-strategy-report.md
+  split-mould/
 
 
 theme:
