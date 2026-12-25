@@ -28,10 +28,10 @@ namespace Fabolus.Core.Geometry;
 internal sealed class HeightFieldSeam
 {
     /// <summary>Points of the line closer than this across the axis, in cells, are one point to the surface.</summary>
-    private const double LeastStepCells = 0.25;
+    private const double LeastStepCells = 0.5;
 
     /// <summary>A node this close to a chain, in cells, is moved onto it and becomes one of its points.</summary>
-    private const double SnapCells = 0.15;
+    private const double SnapCells = 0.2;
 
     /// <summary>Within this of a chain, in cells, the launch slope is asked for in full; past it, less and less.</summary>
     private const double RingCells = 1.5;
@@ -40,15 +40,15 @@ internal sealed class HeightFieldSeam
     private const double BandCells = 3.0;
 
     /// <summary>How far across the axis, in cells, another stretch of the line is looked for.</summary>
-    private const double ClashReachCells = 2.0;
+    private const double ClashReachCells = 12.0;
 
     /// <summary>Two stretches further apart in height than this slope between them explains, and this much, cannot both be carried.</summary>
-    private static readonly double ClashSlope = Math.Tan(80.0 * Math.PI / 180.0);
+    private static readonly double ClashSlope = Math.Tan(75.0 * Math.PI / 180.0);
 
     private const double ClashSlackMm = 0.5;
 
     /// <summary>A segment climbing more steeply than this is not held.</summary>
-    private static readonly double SteepestHeld = Math.Tan(85.0 * Math.PI / 180.0);
+    private static readonly double SteepestHeld = Math.Tan(75.0 * Math.PI / 180.0);
 
     /// <summary>
     /// How much clear of a skin the surface is kept beside the line, as a share of the distance from
@@ -56,6 +56,23 @@ internal sealed class HeightFieldSeam
     /// passes between them, so a fixed margin there asks for a step.
     /// </summary>
     private const double ClearPerMm = 0.35;
+
+    /// <summary>The least kept clear of a skin anywhere beside the line: the kerf's half and as much again.</summary>
+    private const double LeastClearMm = 0.1;
+
+    /// <summary>How far from the line, in cells, a skin on the wrong side of it is looked for.</summary>
+    private const double SkinReachCells = 1.5;
+
+    /// <summary>
+    /// How far over the line's height a lower skin beside it may stand, or an upper skin under it, and
+    /// the line still be carried there: this much, and this much more for every mm from the line.
+    /// </summary>
+    private const double SkinSlackMm = 0.3;
+
+    private const double SkinSlope = 0.5;
+
+    /// <summary>A stretch shorter than this many points is not worth a seam of its own.</summary>
+    private const int LeastChain = 4;
 
     /// <summary>The radius, in mm, the body's normal at a point of the line is averaged over.</summary>
     private const double NormalReachMm = 2.0;
@@ -111,14 +128,13 @@ internal sealed class HeightFieldSeam
     public static HeightFieldSeam Prepare(PartingLine line, IMesh body, byte[] skins, HeightFieldGrid layout, HeightFieldOptions options)
     {
         var seam = new HeightFieldSeam(layout, options);
-        seam.Trace(line, body, skins, Math.Clamp(options.LaunchDeg, 0.0, 80.0));
-
         OverNodes(body, layout, (face, node, z) =>
         {
             if (skins[face] == HeightFieldParting.Top) seam._columnTop[node] = Math.Min(seam._columnTop[node], z);
             else if (skins[face] == HeightFieldParting.Bottom) seam._columnBottom[node] = Math.Max(seam._columnBottom[node], z);
         });
 
+        seam.Trace(line, body, skins, Math.Clamp(options.LaunchDeg, 0.0, 80.0));
         return seam;
     }
 
@@ -147,21 +163,43 @@ internal sealed class HeightFieldSeam
         double steepest = Math.Tan(launchDeg * Math.PI / 180.0);
         double carried = 0.0, whole = 0.0;
 
+        var buried = Buried(loops);
         for (int a = 0; a < loops.Count; a++)
         {
             var spots = loops[a];
             int n = spots.Count;
             var clash = new bool[n];
             for (int k = 0; k < n; k++)
-                clash[k] = Clashes(loops, a, k, reach, 0.5 * least);
+                clash[k] = buried[a][k] || Clashes(loops, a, k, reach, 0.5 * least);
 
             var joined = new bool[n];
+            for (int k = 0; k < n; k++)
+            {
+                Spot p = spots[k], q = spots[(k + 1) % n];
+                joined[k] = !clash[k] && !clash[(k + 1) % n] && Math.Abs(q.Z - p.Z) <= SteepestHeld * Apart(p, q.U, q.V);
+            }
+
+            // A few points carried between two stretches that are not is two more places where the
+            // surface changes from one way of following the line to the other, for nothing.
+            if (joined.Contains(false))
+            {
+                int from = 0;
+                while (joined[(from + n - 1) % n]) from++;
+                for (int walked = 0; walked < n;)
+                {
+                    int k = (from + walked) % n, run = 0;
+                    while (run < n && joined[(k + run) % n]) run++;
+                    if (run > 0 && run + 1 < LeastChain)
+                        for (int i = 0; i < run; i++) joined[(k + i) % n] = false;
+                    walked += Math.Max(run, 1);
+                }
+            }
+
             bool all = true;
             for (int k = 0; k < n; k++)
             {
                 Spot p = spots[k], q = spots[(k + 1) % n];
                 double run = Apart(p, q.U, q.V);
-                joined[k] = !clash[k] && !clash[(k + 1) % n] && Math.Abs(q.Z - p.Z) <= SteepestHeld * run;
                 whole += run;
                 if (joined[k]) carried += run;
                 else
@@ -240,6 +278,60 @@ internal sealed class HeightFieldSeam
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Which points of the line the surface could only touch, not part the body at: beside them a
+    /// lower skin stands over the line's height, or an upper skin under it, so a height field through
+    /// the line there is inside the body on both sides of it. Carried all the same, the surface would
+    /// meet the skin along the line from within, and the two faces of the cut, a kerf apart, would each
+    /// shave a flake off the cavity wall.
+    /// </summary>
+    private List<bool[]> Buried(List<List<Spot>> loops)
+    {
+        int nu = _layout.Nu, nv = _layout.Nv;
+        double cell = _layout.Cell, u0 = _layout.U0, v0 = _layout.V0;
+        double reach = SkinReachCells * cell;
+        if (Experiment.Contains("noskin")) reach = -1.0;
+
+        var buried = new List<bool[]>();
+        var nearest = new Dictionary<int, (double Away, int Loop, int Segment, double Z)>();
+        for (int a = 0; a < loops.Count; a++)
+        {
+            var spots = loops[a];
+            buried.Add(new bool[spots.Count]);
+            for (int m = 0; m < spots.Count && reach > 0.0; m++)
+            {
+                Spot p = spots[m], q = spots[(m + 1) % spots.Count];
+                double du = q.U - p.U, dv = q.V - p.V, len2 = (du * du) + (dv * dv);
+                int i0 = Math.Max(0, (int)Math.Ceiling((Math.Min(p.U, q.U) - reach - u0) / cell));
+                int i1 = Math.Min(nu - 1, (int)Math.Floor((Math.Max(p.U, q.U) + reach - u0) / cell));
+                int j0 = Math.Max(0, (int)Math.Ceiling((Math.Min(p.V, q.V) - reach - v0) / cell));
+                int j1 = Math.Min(nv - 1, (int)Math.Floor((Math.Max(p.V, q.V) + reach - v0) / cell));
+                for (int j = j0; j <= j1; j++)
+                    for (int i = i0; i <= i1; i++)
+                    {
+                        double x = u0 + (i * cell), y = v0 + (j * cell);
+                        double t = len2 < 1e-18 ? 0.0 : Math.Clamp((((x - p.U) * du) + ((y - p.V) * dv)) / len2, 0.0, 1.0);
+                        double offU = x - (p.U + (t * du)), offV = y - (p.V + (t * dv));
+                        double away = Math.Sqrt((offU * offU) + (offV * offV));
+                        int node = (j * nu) + i;
+                        if (away > reach || (nearest.TryGetValue(node, out var held) && held.Away <= away)) continue;
+                        nearest[node] = (away, a, m, p.Z + (t * (q.Z - p.Z)));
+                    }
+            }
+        }
+
+        foreach (var (node, (away, a, m, z)) in nearest)
+        {
+            double allow = SkinSlackMm + (SkinSlope * away);
+            if (_columnBottom[node] <= z + allow && _columnTop[node] >= z - allow) continue;
+
+            buried[a][m] = true;
+            buried[a][(m + 1) % buried[a].Length] = true;
+        }
+
+        return buried;
     }
 
     /// <summary>Marks every corner of every cell a stretch that is not carried passes through: the grid's own hold on the line stays there.</summary>
@@ -353,6 +445,7 @@ internal sealed class HeightFieldSeam
 
         void Cut(int node, int link, double length, double height)
         {
+            if (Experiment.Contains("nocut")) return;
             if (node < 0 || node >= count || length <= 0.0) return;
             int at = (4 * node) + link;
             if (cutLength[at] > 0.0 && cutLength[at] <= length) return;
@@ -440,11 +533,20 @@ internal sealed class HeightFieldSeam
                 limits.Top[n] = limits.Bottom[n] = a.Z + (_nearT[n] * (b.Z - a.Z));
                 Ring[n] = true;
             }
-            else if (Experiment.StartsWith("cells") && !_loose[n])
+            else if (Experiment.Contains("exact") && !_loose[n])
             {
-                // The skins as the grid has them, over the cells round the node, so that no facet
-                // crosses one; only the margin is eased toward the line.
-                double clear = Experiment == "cells" ? _inside : Math.Clamp(ClearPerMm * (_near[n] - cell), 0.1, Math.Max(_inside, 0.1));
+                // Read at the node, and given back whatever of the margin this close to the line is
+                // more than its share of the distance, since the solve takes the whole margin off.
+                double back = Math.Max(0.0, _inside - (ClearPerMm * _near[n]));
+                limits.Top[n] = _columnTop[n] + back;
+                limits.Bottom[n] = _columnBottom[n] - back;
+            }
+            else if (!_loose[n])
+            {
+                // The skins stay as the grid has them, over the cells round the node, so that no
+                // facet crosses one. Only the margin kept clear of them is eased toward the line: the
+                // solve takes the whole of it off, so what is not wanted here is given back first.
+                double clear = Experiment.Contains("fullmargin") ? _inside : Math.Clamp(ClearPerMm * (_near[n] - cell), LeastClearMm, Math.Max(_inside, LeastClearMm));
                 double ease = Math.Max(0.0, _inside - clear);
                 bool under = !double.IsPositiveInfinity(limits.Top[n]), over = !double.IsNegativeInfinity(limits.Bottom[n]);
                 if (!(under && over) || limits.Top[n] > limits.Bottom[n])
@@ -452,14 +554,6 @@ internal sealed class HeightFieldSeam
                     if (under) limits.Top[n] += ease;
                     if (over) limits.Bottom[n] -= ease;
                 }
-            }
-            else if (!_loose[n])
-            {
-                // Read at the node, and given back whatever of the margin this close to the line is
-                // more than its share of the distance, since the solve takes the whole margin off.
-                double back = Math.Max(0.0, _inside - (ClearPerMm * _near[n]));
-                limits.Top[n] = _columnTop[n] + back;
-                limits.Bottom[n] = _columnBottom[n] - back;
             }
 
             if (!leaning || _near[n] >= _reach) continue;
@@ -486,6 +580,7 @@ internal sealed class HeightFieldSeam
     {
         int nu = _layout.Nu, nv = _layout.Nv, count = nu * nv;
         double snap = SnapCells * _layout.Cell;
+        if (_chains.Count == 0 || Experiment.Contains("nomesh")) return Carrying(solved, solved.Heights, null);
         var triangulation = new HeightFieldTriangulation(nu, nv, _layout.U0, _layout.V0, _layout.Cell);
         var heights = new List<double>(solved.Heights);
 
@@ -542,7 +637,7 @@ internal sealed class HeightFieldSeam
         }
 
         triangulation.Relax();
-        if (!(triangulation.LeastArea() > 0.0)) return solved;
+        if (!(triangulation.LeastArea() > 0.0)) return Carrying(solved, solved.Heights, null);
 
         var mesh = new HeightFieldMesh
         {
@@ -557,12 +652,15 @@ internal sealed class HeightFieldSeam
             mesh.V[k] = triangulation.V(k);
         }
 
-        return new HeightFieldGrid
-        {
-            Axis = solved.Axis, U = solved.U, V = solved.V, U0 = solved.U0, V0 = solved.V0,
-            Cell = solved.Cell, Nu = nu, Nv = nv, Heights = [.. heights.Take(count)], Mesh = mesh,
-        };
+        return Carrying(solved, [.. heights.Take(count)], mesh);
     }
+
+    private HeightFieldGrid Carrying(HeightFieldGrid solved, double[] heights, HeightFieldMesh? mesh) => new()
+    {
+        Axis = solved.Axis, U = solved.U, V = solved.V, U0 = solved.U0, V0 = solved.V0,
+        Cell = solved.Cell, Nu = solved.Nu, Nv = solved.Nv, Heights = heights, Mesh = mesh,
+        LineCarriedMm = mesh is null ? 0.0 : Length.Carried, LineLengthMm = Length.Whole,
+    };
 
     // ==================================================================== shared
 

@@ -109,6 +109,15 @@ public sealed class HeightFieldGrid
     /// </summary>
     public HeightFieldMesh? Mesh { get; init; }
 
+    /// <summary>
+    /// How much of the parting line, in mm across the axis, the surface has as edges of its own mesh,
+    /// and how much line there is. Both zero unless the surface was solved with
+    /// <see cref="HeightFieldOptions.OnLine"/>; not recovered by <see cref="HeightFieldParting.Read"/>.
+    /// </summary>
+    public double LineCarriedMm { get; init; }
+
+    public double LineLengthMm { get; init; }
+
     public Vector3 Point(int i, int j, double height) =>
         (U * (U0 + (i * Cell))) + (V * (V0 + (j * Cell))) + (Axis * height);
 

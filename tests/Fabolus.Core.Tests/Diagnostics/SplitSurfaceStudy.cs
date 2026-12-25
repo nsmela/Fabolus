@@ -107,6 +107,22 @@ public class SplitSurfaceStudy
         }
 
         var surface = built.Value;
+
+        // How much of the line the surface has as its own edges, asked of the solve itself.
+        string carried = "";
+        if (resolved.HeightFieldOnLine)
+        {
+            var solved = HeightFieldParting.Solve(_engine, line, body.Mesh, mould.Mesh, axis, new HeightFieldOptions
+            {
+                CellMm = resolved.HeightFieldCellMm, MaxSlopeDeg = resolved.HeightFieldMaxSlopeDeg, HoldLine = resolved.HeightFieldHoldLine,
+                LineToleranceMm = resolved.HeightFieldLineToleranceMm, OnLine = true, LaunchDeg = resolved.HeightFieldLaunchDeg,
+                LaunchReachMm = resolved.HeightFieldLaunchReachMm, WallMm = resolved.HeightFieldWallMm,
+            });
+            if (solved.IsSuccess)
+                carried = string.Create(CultureInfo.InvariantCulture,
+                    $"; line carried {solved.Value.LineCarriedMm:F0} of {solved.Value.LineLengthMm:F0} mm");
+        }
+
         clock.Restart();
         var verified = _sut.SplitHeightFieldVerified(mould, surface, body, resolved);
         long cutMs = clock.ElapsedMilliseconds;
@@ -136,14 +152,44 @@ public class SplitSurfaceStudy
         // Whatever the cut left that is not a piece of mould: where, and how much.
         var specks = new List<string>();
         Vector3? firstSpeck = null;
+        var surfaceIndexForSpecks = _engine.Spatial.IndexFor(surface).Value;
+        var bodyIndexForSpecks = _engine.Spatial.IndexFor(body.Mesh).Value;
+
+        // The mould's own outside - its walls, top, base and whatever is bored through them - as the
+        // faces of the mould that are nowhere near the body.
+        var outsideFaces = new List<int>();
+        {
+            var mv = mould.Mesh.Vertices;
+            var mt = mould.Mesh.Triangles;
+            for (int f = 0; (3 * f) + 2 < mt.Length; f++)
+            {
+                var c = (mv[mt[3 * f]] + mv[mt[(3 * f) + 1]] + mv[mt[(3 * f) + 2]]) / 3.0;
+                if (bodyIndexForSpecks.ClosestPoint(c) is { HasValue: true } near && near.Value.Point.DistanceTo(c) > 0.75)
+                    outsideFaces.AddRange([mt[3 * f], mt[(3 * f) + 1], mt[(3 * f) + 2]]);
+            }
+        }
+
+        var outsideIndex = _engine.Spatial.IndexFor(
+            _engine.CreateMesh([.. mould.Mesh.Vertices], [.. outsideFaces], MeshMetadata.Named("outside")).Value).Value;
         foreach (var (name, half) in new[] { ("lower", lower), ("upper", upper) })
             foreach (var component in _engine.Evaluators.SeparateComponents(half).Value.Where(PartingPieces.IsSpeck))
             {
                 var centre = component.Vertices.Aggregate(Vector3.Zero, (sum, p) => sum + p) / component.Vertices.Length;
                 double span = component.Vertices.Max(p => p.DistanceTo(centre));
                 firstSpeck ??= centre;
+
+                // Where it is: how far from the line as traced, from the body, and over or under the surface.
+                double toLine = double.MaxValue;
+                foreach (var loop in line.Loops)
+                    for (int i = 0; i < loop.Count; i++)
+                        toLine = Math.Min(toLine, DistanceToSegment(centre, loop[i], loop[(i + 1) % loop.Count]));
+                double toBody = bodyIndexForSpecks.ClosestPoint(centre) is { HasValue: true } onBody ? onBody.Value.Point.DistanceTo(centre) : double.NaN;
+                double overSurface = surfaceIndexForSpecks.ClosestPoint(centre) is { HasValue: true } onSurface ? (centre - onSurface.Value.Point).Dot(axis) : double.NaN;
+                double low = component.Vertices.Min(p => p.Dot(axis)), high = component.Vertices.Max(p => p.Dot(axis));
+                double toOutside = outsideIndex.ClosestPoint(centre) is { HasValue: true } onOutside ? onOutside.Value.Point.DistanceTo(centre) : double.NaN;
                 specks.Add(string.Create(CultureInfo.InvariantCulture,
-                    $"    speck in the {name} half: {PartingPieces.Volume(component):F3} mm3, {component.TriangleCount} tris, within {span:F1} mm of ({centre.X:F1}, {centre.Y:F1}, {centre.Z:F1})"));
+                    $"    speck in the {name} half: {PartingPieces.Volume(component):F3} mm3, {component.TriangleCount} tris, within {span:F1} mm of ({centre.X:F1}, {centre.Y:F1}, {centre.Z:F1}); " +
+                    $"{toLine:F2} mm from the line, {toBody:F2} from the body, {overSurface:F2} over the surface, {high - low:F2} tall, {toOutside:F2} from the mould's outside"));
             }
 
         var mouldIndex = _engine.Spatial.IndexFor(mould.Mesh).Value;
@@ -160,7 +206,7 @@ public class SplitSurfaceStudy
         double mouldVolume = PartingPieces.Volume(mould.Mesh);
         _out.WriteLine(
             $"=== {id}: {verdict}; surface {surfaceMs} ms, cut {cutMs} ms; halves {100.0 * PartingPieces.Volume(lower) / mouldVolume:F1}% / " +
-            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}; specks {specks.Count}");
+            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}; specks {specks.Count}{carried}");
         foreach (string speck in specks.Take(12)) _out.WriteLine(speck);
         _out.WriteLine(
             $"  parted off the traced line: mean {off.Mean:F3} mm, p90 {off.P90:F3}, max {off.Max:F2} mm, {off.PctPast1:F1}% of its length more than 1 mm off, " +
@@ -456,6 +502,14 @@ public class SplitSurfaceStudy
     /// FABOLUS_STUDY_FOCUS: "x,y,z,radius" for a point of the model, or "lower,px,py,radius" /
     /// "upper,px,py,radius" for whatever of that half shows at a pixel of its face-on tile.
     /// </summary>
+    private static double DistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
+    {
+        var d = b - a;
+        double len2 = d.LengthSquared;
+        double t = len2 < 1e-18 ? 0.0 : Math.Clamp((p - a).Dot(d) / len2, 0.0, 1.0);
+        return p.DistanceTo(a + (d * t));
+    }
+
     private static (Vector3 At, double Radius)? FocusOn(IMesh lower, IMesh upper, Vector3 axis, Vector3? speck)
     {
         var parts = Environment.GetEnvironmentVariable("FABOLUS_STUDY_FOCUS")?.Split(',');

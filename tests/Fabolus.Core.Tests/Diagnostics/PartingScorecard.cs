@@ -167,6 +167,10 @@ public class PartingScorecard
         HeightFieldMaxSlopeDeg = HeightFieldMaxSlopeDeg,
         HeightFieldHoldLine = HeightFieldHoldLine,
         HeightFieldLineToleranceMm = HeightFieldLineToleranceMm,
+
+        // The line as edges of the surface's own mesh, as the view has it. FABOLUS_HEIGHTFIELD_ON_LINE=0
+        // scores the plain grid of round 1 for comparison.
+        HeightFieldOnLine = Setting("FABOLUS_HEIGHTFIELD_ON_LINE", 1.0) != 0.0,
         Thickening = PartingMeshThickening.ExtrudeFacingFolds,
         // The centre is left at the mean, as the view leaves it: the other choice moves it on
         // larynx_large alone, which the loft does not part either way.

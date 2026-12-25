@@ -101,6 +101,7 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
         Loft = LoftOptions,
         HeightFieldCellMm = HeightFieldCellMm,
         HeightFieldHoldLine = HeightFieldHoldLine,
+        HeightFieldOnLine = HeightFieldOnLine,
         Depth = CutterDepthMm,
         FlangeMaxSlopeDeg = FlangeMaxSlopeDeg,
         NormalFollowMm = NormalFollowMm,
@@ -397,6 +398,14 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     /// on both larynx moulds and scalp, so it is off (attempt a-02).
     /// </summary>
     public const bool HeightFieldHoldLine = true;
+
+    /// <summary>
+    /// The height field carries the parting line as edges of its own mesh, so the mating face meets
+    /// the cavity on the line and not beside it in steps a cell long. Stretches of the line that pass
+    /// over one another, or climb past seventy-five degrees, are left to the grid as before
+    /// (attempt s-01).
+    /// </summary>
+    public const bool HeightFieldOnLine = true;
 
     /// <summary>
     /// Check the split before it is shown and before it is committed -
