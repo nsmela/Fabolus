@@ -17,13 +17,14 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// </summary>
 internal static class PartingScorecardReport
 {
-    private static readonly string[] Sweeps = ["MouldLoft", "SurfaceSweep", "SkinBisector"];
+    private static readonly string[] Sweeps = ["MouldLoft", "SurfaceSweep", "SkinBisector", "SkinBisectorSolid"];
 
     private static string Short(string sweep) => sweep switch
     {
         "MouldLoft" => "Loft",
         "SurfaceSweep" => "Sweep",
         "SkinBisector" => "Bisector",
+        "SkinBisectorSolid" => "Bisector, solid",
         _ => sweep,
     };
 

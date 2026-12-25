@@ -87,6 +87,10 @@ public static class PartingSplitErrors
         $"The cut divided the mould into {pieces} pieces rather than two. Choose a different parting mesh, or " +
         "move the parting line.");
 
+    public static Error NoSideSolid(PartingMeshSweep sweep) => new("Split.NoSideSolid",
+        $"The {sweep} parting mesh is an open surface, not the boundary of a solid, so the mould cannot be " +
+        "split by taking the two sides of it. Choose the skin bisector, or split by cutting.");
+
     public static readonly Error HalfNotSolid = new("Split.HalfNotSolid",
         "A half of the mould came back with an open or non-manifold surface, so it is not a printable solid. " +
         "Choose a different parting mesh, or move the parting line.");
@@ -217,7 +221,7 @@ internal sealed class PartingSplitVerifier
     /// <param name="components">Everything the subtraction left, specks included.</param>
     public Result<PartingSplitReport> CheckPieces(
         MouldMesh mould, BodyMesh body, IMesh surface, IMesh cutter,
-        IReadOnlyList<IMesh> components, Vector3 axis)
+        IReadOnlyList<IMesh> components, Vector3 axis, double? kerfMm3 = null)
     {
         int specks = components.Count(PartingPieces.IsSpeck);
         var pieces = PartingPieces.Substantial(components);
@@ -242,11 +246,22 @@ internal sealed class PartingSplitVerifier
             if (!topology.Value.IsWatertight || !topology.Value.IsManifold) return PartingSplitErrors.HalfNotSolid;
         }
 
-        // The mould is the pieces and what the cutter took out of it, and nothing else.
-        var kerf = _engine.Booleans.Intersect(mould.Mesh, cutter);
-        if (kerf.IsFailure) return kerf.Error;
+        // The mould is the pieces and what the cutter took out of it, and nothing else. A caller whose
+        // cutter is not what was taken out - a solid covering one side removes nothing, and its overlap
+        // with the mould is a half - says what was.
+        double removed;
+        if (kerfMm3.HasValue)
+        {
+            removed = kerfMm3.Value;
+        }
+        else
+        {
+            var kerf = _engine.Booleans.Intersect(mould.Mesh, cutter);
+            if (kerf.IsFailure) return kerf.Error;
+            removed = PartingPieces.Volume(kerf.Value);
+        }
 
-        double missing = mouldVolume - PartingPieces.Volume(kerf.Value) - larger - smaller;
+        double missing = mouldVolume - removed - larger - smaller;
         if (Math.Abs(missing) > Math.Max(LeastVolumeToleranceMm3, VolumeTolerance * mouldVolume))
             return PartingSplitErrors.VolumeNotConserved(missing);
 
