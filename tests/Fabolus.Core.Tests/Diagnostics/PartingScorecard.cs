@@ -90,7 +90,7 @@ public class PartingScorecard
 
     private static PartingMeshParameters MeshRecipe(PartingMeshSweep sweep) => PartingMeshParameters.Default with
     {
-        AxisSource = PartingMeshAxisSource.PartingLine,
+        AxisSource = PartingMeshAxisSource.LineFootprint,
         Sweep = sweep,
         SplitMethod = PartingSplitMethod.SeveredComponents,
         Thickening = PartingMeshThickening.Extrude,
@@ -310,6 +310,12 @@ public class PartingScorecard
         var axis = axisResolved.Value.Axis.Normalize();
         var (u, v) = Frame(axis);
 
+        // The axis the recipe used to resolve to: the line's own best-fit normal. Kept beside the one
+        // in force so a run says how far the axis was moved and what the line looked like before.
+        var fittedAxis = PartingAxisFit.FittedNormal(line.Loops[0]);
+        var alongFitted = PartingAxisFit.Score(line, fittedAxis);
+        var alongAxis = PartingAxisFit.Score(line, axis);
+
         var loops = new List<Dictionary<string, object?>>();
         var turnings = new List<double[]>();
         var biases = new List<double[]?>();
@@ -333,6 +339,17 @@ public class PartingScorecard
             ["wallRims"] = bands.Count,
             ["rims"] = rims.Count,
             ["axis"] = new[] { R(axis.X), R(axis.Y), R(axis.Z) },
+            ["fittedAxis"] = new[] { R(fittedAxis.X), R(fittedAxis.Y), R(fittedAxis.Z) },
+            ["axisOffFittedDeg"] = R1(alongAxis.TiltDeg),
+            ["steepLengthMm"] = R1(alongAxis.SteepLengthMm),
+            ["alongFittedAxis"] = new Dictionary<string, object?>
+            {
+                ["footprintCrossings"] = alongFitted.FootprintCrossings,
+                ["backwardSteps"] = alongFitted.BackSteps,
+                ["backwardDeg"] = R(alongFitted.BackwardDeg),
+                ["steepLengthMm"] = R1(alongFitted.SteepLengthMm),
+                ["steepestClimbDeg"] = R1(alongFitted.SteepestClimbDeg),
+            },
             ["perLoop"] = loops,
             ["consistency"] = consistency,
         };
@@ -430,6 +447,18 @@ public class PartingScorecard
         var heights = loop.Select(p => p.Dot(axis)).ToArray();
         metrics["heightRangeMm"] = R(heights.Max() - heights.Min());
         metrics["steepestClimbDeg"] = R(steepest);
+
+        // How much of the loop climbs past the print limit, as length. The steepest climb is one
+        // segment; this is how far the mating face beside the line is held past the limit by it.
+        double steepLength = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+            var step = loop[(i + 1) % n] - loop[i];
+            if (step.Length > 1e-9 && Math.Asin(Math.Min(1.0, Math.Abs(step.Normalize().Dot(axis)))) * 180.0 / Math.PI > SteepDeg)
+                steepLength += step.Length;
+        }
+
+        metrics["steepLengthMm"] = R1(steepLength);
 
         metrics["offSurfaceMaxMm"] = R(loop.Max(p =>
         {

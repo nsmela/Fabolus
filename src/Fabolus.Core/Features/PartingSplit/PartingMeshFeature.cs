@@ -622,7 +622,12 @@ public sealed class PartingMeshFeature
 
         if (partingLine is null || !partingLine.IsValid) return MeshErrors.InvalidPartingLine;
 
-        var fitted = BestFitNormal(partingLine.Loops[0]);
+        // Chosen for the surface where the recipe asks for that, and fitted to the line's plane where
+        // it does not - see PartingAxisFit. Both come from the line alone, so the view and a replay
+        // arrive at the same axis from the same recipe.
+        var fitted = parameters.AxisSource == PartingMeshAxisSource.LineFootprint
+            ? PartingAxisFit.Choose(partingLine, parameters.AxisFit).Axis
+            : BestFitNormal(partingLine.Loops[0]);
         if (fitted == Vector3.Zero)
             return new Error("Geometry.PartingLineHasNoPlane",
                 "This parting line encloses no area from any direction, so it cannot supply an axis " +
@@ -1764,6 +1769,22 @@ public enum PartingMeshAxisSource
     /// </para>
     /// </summary>
     PartingLine,
+
+    /// <summary>
+    /// The direction, near the parting line's best-fit normal, that the line is best seen from: its
+    /// footprint crossing itself and doubling back least, then the least of its length climbing past
+    /// the print limit - see <see cref="PartingAxisFit"/>, tuned by
+    /// <see cref="PartingMeshParameters.AxisFit"/>.
+    ///
+    /// <para>
+    /// <see cref="PartingLine"/> fits the axis to the plane the line lies nearest, which is the
+    /// direction it encloses most area from and nothing more. A flange swept across that axis folds
+    /// wherever the line overhangs itself by even a few degrees, as chin's does at its notch, and
+    /// another direction a few degrees off sees the same line as a simple loop. This asks for that
+    /// direction. Like <see cref="PartingLine"/> it uses no pull direction but for the sign.
+    /// </para>
+    /// </summary>
+    LineFootprint,
 }
 
 /// <summary>
@@ -1779,6 +1800,13 @@ public sealed record PartingMeshParameters
     /// of the build reads <see cref="Axis"/> and none of them resolves this for itself.
     /// </summary>
     public PartingMeshAxisSource AxisSource { get; init; } = PartingMeshAxisSource.PullDirection;
+
+    /// <summary>
+    /// How the axis is chosen under <see cref="PartingMeshAxisSource.LineFootprint"/>; ignored by the
+    /// other sources. Part of the recipe so a saved split replays on the axis it was committed on
+    /// whatever the defaults later become.
+    /// </summary>
+    public PartingAxisOptions AxisFit { get; init; } = PartingAxisOptions.Default;
 
     /// <summary>How the flange is swept outward from the line - see <see cref="PartingMeshSweep"/>.</summary>
     public PartingMeshSweep Sweep { get; init; } = PartingMeshSweep.PlanarWavefront;

@@ -97,8 +97,9 @@ internal static class PartingScorecardReport
 
         md.AppendLine().AppendLine("## Parting line").AppendLine();
         Row(md, "body", "loops / wall rims", "points", "turn max / RMS °", "steer max / RMS °", "height range mm",
-            "steepest climb °", "off-centre median / max", "% past 0.25", "crease-to-line ÷ wall", "back-steps", "footprint crossings");
-        Rule(md, 12);
+            "steepest climb °", "off-centre median / max", "% past 0.25", "crease-to-line ÷ wall", "back-steps", "footprint crossings",
+            "length past 45° mm", "axis off the fitted °", "along the fitted axis: back-steps / crossings / steepest ° / past 45° mm");
+        Rule(md, 15);
         foreach (var (body, card) in cards)
         {
             var line = card["line"];
@@ -116,7 +117,11 @@ internal static class PartingScorecardReport
                     $"{F1(loop, "turnMaxDeg")} / {F1(loop, "turnRmsDeg")}", $"{F1(loop, "steerMaxDeg")} / {F1(loop, "steerRmsDeg")}",
                     F1(loop, "heightRangeMm"), F0(loop, "steepestClimbDeg"),
                     $"{F2(loop, "offCentreMedian")} / {F2(loop, "offCentreMax")}", F1(loop, "pctBeyondQuarter"),
-                    F2(loop, "creaseToLineOverWall"), Text(loop, "backwardSteps"), Text(loop, "footprintCrossings"));
+                    F2(loop, "creaseToLineOverWall"), Text(loop, "backwardSteps"), Text(loop, "footprintCrossings"),
+                    F1(loop, "steepLengthMm"), i == 0 ? F1(line, "axisOffFittedDeg") : "",
+                    i == 0 && line?["alongFittedAxis"] is { } fitted
+                        ? $"{Text(fitted, "backwardSteps")} / {Text(fitted, "footprintCrossings")} / {F0(fitted, "steepestClimbDeg")} / {F1(fitted, "steepLengthMm")} (all loops)"
+                        : "");
             }
         }
 
@@ -241,8 +246,8 @@ internal static class PartingScorecardReport
 
         md.AppendLine().AppendLine("## Parting line").AppendLine();
         Row(md, "body", "loop", "points", "steer max °", "steer RMS °", "turn RMS °", "height range mm", "off-centre max",
-            "back-steps", "footprint crossings", "turned 30° max mm", "turned 60° max mm");
-        Rule(md, 12);
+            "back-steps", "footprint crossings", "turned 30° max mm", "turned 60° max mm", "steepest climb °", "length past 45° mm");
+        Rule(md, 14);
         foreach (var (body, card) in after)
         {
             before.TryGetValue(body, out var old);
@@ -260,7 +265,8 @@ internal static class PartingScorecardReport
 
                 Row(md, body, i.ToString(CultureInfo.InvariantCulture), Changed(Text(was, "points"), Text(now, "points")),
                     Moved("steerMaxDeg"), Moved("steerRmsDeg"), Moved("turnRmsDeg"), Moved("heightRangeMm"), Moved("offCentreMax"),
-                    Moved("backwardSteps"), Moved("footprintCrossings"), Turned("rotated30"), Turned("rotated60"));
+                    Moved("backwardSteps"), Moved("footprintCrossings"), Turned("rotated30"), Turned("rotated60"),
+                    Moved("steepestClimbDeg"), Moved("steepLengthMm"));
             }
         }
 

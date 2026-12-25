@@ -1,0 +1,690 @@
+{
+  "body": "chin",
+  "strategy": {
+    "shape": "Shell",
+    "genus": 0,
+    "cutsNeeded": 1,
+    "rims": [
+      "Wall"
+    ],
+    "surfacePiecesWhenWalled": 3,
+    "recommended": "ExtrusionBorder",
+    "wallMm": 5.599
+  },
+  "line": {
+    "traceMs": 978,
+    "loops": 1,
+    "wallRims": 1,
+    "rims": 1,
+    "axis": [
+      0.0984,
+      0.8559,
+      -0.5077
+    ],
+    "fittedAxis": [
+      0.0205,
+      -0.8981,
+      0.4394
+    ],
+    "axisOffFittedDeg": 8.2,
+    "steepLengthMm": 11.1,
+    "alongFittedAxis": {
+      "footprintCrossings": 1,
+      "backwardSteps": 1,
+      "backwardDeg": 0.7154,
+      "steepLengthMm": 13.7,
+      "steepestClimbDeg": 79.9
+    },
+    "perLoop": [
+      {
+        "points": 151,
+        "perimeterMm": 292.3436,
+        "spacingMedianMm": 1.9183,
+        "turnMaxDeg": 77.1244,
+        "turnRmsDeg": 16.3023,
+        "steerMaxDeg": 42.0349,
+        "steerRmsDeg": 8.5278,
+        "heightRangeMm": 33.7909,
+        "steepestClimbDeg": 78.9036,
+        "steepLengthMm": 11.1,
+        "offSurfaceMaxMm": 0,
+        "offCentreMedian": 0.0057,
+        "offCentreMax": 0.3211,
+        "pctBeyondQuarter": 0.6623,
+        "creaseToLineOverWall": 0.5386,
+        "bandSpanMm": 5.7956,
+        "turnsAboutAxis": -1,
+        "backwardSteps": 0,
+        "footprintCrossings": 0
+      }
+    ],
+    "consistency": {
+      "runTwice": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      },
+      "openedAgain": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      },
+      "savedAndReopened": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      },
+      "rotated30": {
+        "medianMm": 0.0136,
+        "maxMm": 0.9091,
+        "sameLoops": true
+      },
+      "rotated60": {
+        "medianMm": 0.0001,
+        "maxMm": 0.0004,
+        "sameLoops": true
+      },
+      "rotated90": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      }
+    }
+  },
+  "sweeps": {
+    "MouldLoft": {
+      "surfaceMs": 7,
+      "slopeWhole": {
+        "areaMm2": 8026.6878,
+        "medianDeg": 19.4,
+        "p90Deg": 47.6,
+        "maxDeg": 89.9,
+        "pctPast45": 11
+      },
+      "slopeMating": {
+        "areaMm2": 1713.2297,
+        "medianDeg": 24.9,
+        "p90Deg": 38.2,
+        "maxDeg": 89.9,
+        "pctPast45": 5.9
+      },
+      "singleValued": {
+        "surfaceSelfIntersections": 0,
+        "matingAreaMm2": 1713.2297,
+        "againstAxisMm2": 0,
+        "doubledOverMm2": 0,
+        "passes": true
+      },
+      "dihedral": {
+        "rippleAcrossRadialEdges": {
+          "edges": 824,
+          "medianDeg": 1.5,
+          "p99Deg": 26.2,
+          "maxDeg": 77.3
+        },
+        "bendAcrossLoopEdges": {
+          "edges": 978,
+          "medianDeg": 1.1,
+          "p99Deg": 10.5,
+          "maxDeg": 32.5
+        }
+      },
+      "steep": {
+        "regions": 8,
+        "areaByCauseMm2": {
+          "line climb": 51.6,
+          "neither": 49.3,
+          "seal": 1.8
+        },
+        "largest": [
+          {
+            "areaMm2": 29.8,
+            "cause": "line climb",
+            "meanDeg": 71.2,
+            "maxDeg": 89.9,
+            "lineClimbDeg": 81.4,
+            "nearestToLineMm": 0.6,
+            "at": [
+              -25.9,
+              -10.7,
+              -31.1
+            ]
+          },
+          {
+            "areaMm2": 21.8,
+            "cause": "line climb",
+            "meanDeg": 63.1,
+            "maxDeg": 79,
+            "lineClimbDeg": 72.5,
+            "nearestToLineMm": 0.3,
+            "at": [
+              28.8,
+              -13.1,
+              -36
+            ]
+          },
+          {
+            "areaMm2": 16,
+            "cause": "neither",
+            "meanDeg": 49.1,
+            "maxDeg": 52.9,
+            "lineClimbDeg": 42.8,
+            "nearestToLineMm": 0.8,
+            "at": [
+              37.4,
+              5.1,
+              -26.8
+            ]
+          },
+          {
+            "areaMm2": 15,
+            "cause": "neither",
+            "meanDeg": 52,
+            "maxDeg": 56.7,
+            "lineClimbDeg": 28,
+            "nearestToLineMm": 0.3,
+            "at": [
+              23,
+              -15.7,
+              -31.4
+            ]
+          },
+          {
+            "areaMm2": 10.1,
+            "cause": "neither",
+            "meanDeg": 46.7,
+            "maxDeg": 48.6,
+            "lineClimbDeg": 39.2,
+            "nearestToLineMm": 1,
+            "at": [
+              -24.7,
+              -5.2,
+              -29.1
+            ]
+          },
+          {
+            "areaMm2": 4.9,
+            "cause": "neither",
+            "meanDeg": 46.7,
+            "maxDeg": 47.9,
+            "lineClimbDeg": 40.5,
+            "nearestToLineMm": 0.8,
+            "at": [
+              40.9,
+              10.1,
+              -25.6
+            ]
+          }
+        ]
+      },
+      "seal": {
+        "rimPoints": 151,
+        "breached": 0,
+        "worstOutsideMm": 0,
+        "applies": true
+      },
+      "cutter": {
+        "watertight": true,
+        "manifold": true,
+        "boundaryEdges": 0,
+        "nonManifoldEdges": 0,
+        "selfIntersections": 0,
+        "triangles": 10872
+      },
+      "cutMs": 3453,
+      "pieces": {
+        "componentsFirstCut": 5,
+        "specksFirstCut": 3,
+        "specksAfterClearing": 0,
+        "substantial": 2,
+        "sharesPct": [
+          55.5176,
+          44.3812
+        ],
+        "watertight": [
+          true,
+          true
+        ],
+        "manifold": [
+          true,
+          true
+        ],
+        "selfIntersections": [
+          0,
+          0
+        ],
+        "applyPath": "returns",
+        "previewPath": "returns, specks kept in the second half"
+      },
+      "volume": {
+        "mouldMm3": 167737.2273,
+        "kerfMm3": 171.4703,
+        "piecesMm3": 167565.7569,
+        "errorMm3": 0,
+        "errorPpm": 0
+      },
+      "unchanged": {
+        "cavityVerticesChecked": 1937,
+        "cavityMoved": 0,
+        "cavityWorstMm": 0,
+        "mouldVerticesMoved": 0,
+        "mouldWorstMm": 0,
+        "pieceVerticesOffMould": 0,
+        "pieceWorstMm": 0,
+        "passes": true
+      },
+      "pullApart": {
+        "direction": "\u002Baxis",
+        "worstMm3": 0,
+        "atMm": 0,
+        "passes": true
+      },
+      "bestPull": {
+        "againstMm2": 0,
+        "tiltFromAxisDeg": 0.9
+      },
+      "applied": {
+        "succeeded": true,
+        "checked": true,
+        "warnings": [],
+        "componentSharesPct": [
+          55.5176,
+          44.3812
+        ]
+      }
+    },
+    "SurfaceSweep": {
+      "surfaceMs": 8,
+      "slopeWhole": {
+        "areaMm2": 8669.593,
+        "medianDeg": 57.8,
+        "p90Deg": 74.6,
+        "maxDeg": 89.9,
+        "pctPast45": 87.7
+      },
+      "slopeMating": {
+        "areaMm2": 1256.5816,
+        "medianDeg": 60.9,
+        "p90Deg": 77.7,
+        "maxDeg": 89.7,
+        "pctPast45": 93.4
+      },
+      "singleValued": {
+        "surfaceSelfIntersections": 0,
+        "matingAreaMm2": 1256.5816,
+        "againstAxisMm2": 8.2069,
+        "doubledOverMm2": 2.25,
+        "passes": false
+      },
+      "dihedral": {
+        "rippleAcrossRadialEdges": {
+          "edges": 84,
+          "medianDeg": 5.3,
+          "p99Deg": 50.1,
+          "maxDeg": 50.1
+        },
+        "bendAcrossLoopEdges": {
+          "edges": 61,
+          "medianDeg": 3.4,
+          "p99Deg": 19.3,
+          "maxDeg": 30.9
+        }
+      },
+      "steep": {
+        "regions": 27,
+        "areaByCauseMm2": {
+          "neither": 1048.2,
+          "line climb": 125.1
+        },
+        "largest": [
+          {
+            "areaMm2": 453.8,
+            "cause": "neither",
+            "meanDeg": 66.7,
+            "maxDeg": 88.2,
+            "lineClimbDeg": 42.8,
+            "nearestToLineMm": 2.3,
+            "at": [
+              35.9,
+              7.8,
+              -32.5
+            ]
+          },
+          {
+            "areaMm2": 421.7,
+            "cause": "neither",
+            "meanDeg": 52.8,
+            "maxDeg": 62.4,
+            "lineClimbDeg": 31.8,
+            "nearestToLineMm": 2.4,
+            "at": [
+              -37,
+              10.1,
+              -30.6
+            ]
+          },
+          {
+            "areaMm2": 102.7,
+            "cause": "line climb",
+            "meanDeg": 79,
+            "maxDeg": 89.7,
+            "lineClimbDeg": 81.4,
+            "nearestToLineMm": 2.4,
+            "at": [
+              -26.8,
+              -8.2,
+              -33.2
+            ]
+          },
+          {
+            "areaMm2": 14.7,
+            "cause": "neither",
+            "meanDeg": 65,
+            "maxDeg": 65.6,
+            "lineClimbDeg": 31.5,
+            "nearestToLineMm": 2.6,
+            "at": [
+              37.3,
+              18.6,
+              6.3
+            ]
+          },
+          {
+            "areaMm2": 14.4,
+            "cause": "neither",
+            "meanDeg": 54.8,
+            "maxDeg": 56,
+            "lineClimbDeg": 27.2,
+            "nearestToLineMm": 2.6,
+            "at": [
+              -39.7,
+              18.9,
+              1.6
+            ]
+          },
+          {
+            "areaMm2": 10,
+            "cause": "neither",
+            "meanDeg": 68.5,
+            "maxDeg": 68.5,
+            "lineClimbDeg": 7.2,
+            "nearestToLineMm": 2.7,
+            "at": [
+              44.6,
+              18.3,
+              -21.8
+            ]
+          }
+        ]
+      },
+      "seal": {
+        "rimPoints": 151,
+        "breached": 0,
+        "worstOutsideMm": 0,
+        "applies": true
+      },
+      "cutter": {
+        "watertight": true,
+        "manifold": true,
+        "boundaryEdges": 0,
+        "nonManifoldEdges": 0,
+        "selfIntersections": 6,
+        "triangles": 4228
+      },
+      "cutMs": 1727,
+      "pieces": {
+        "componentsFirstCut": 2,
+        "specksFirstCut": 0,
+        "specksAfterClearing": 0,
+        "substantial": 2,
+        "sharesPct": [
+          52.344,
+          47.5674
+        ],
+        "watertight": [
+          true,
+          true
+        ],
+        "manifold": [
+          true,
+          true
+        ],
+        "selfIntersections": [
+          0,
+          0
+        ],
+        "applyPath": "returns",
+        "previewPath": "returns"
+      },
+      "volume": {
+        "mouldMm3": 167737.2273,
+        "kerfMm3": 148.5399,
+        "piecesMm3": 167588.6873,
+        "errorMm3": 0,
+        "errorPpm": 0
+      },
+      "unchanged": {
+        "cavityVerticesChecked": 1979,
+        "cavityMoved": 0,
+        "cavityWorstMm": 0,
+        "mouldVerticesMoved": 0,
+        "mouldWorstMm": 0,
+        "pieceVerticesOffMould": 0,
+        "pieceWorstMm": 0,
+        "passes": true
+      },
+      "pullApart": {
+        "direction": "\u002Baxis",
+        "worstMm3": 2.4981,
+        "atMm": 2,
+        "passes": false
+      },
+      "bestPull": {
+        "againstMm2": 0,
+        "tiltFromAxisDeg": 29.5
+      },
+      "applied": {
+        "succeeded": false,
+        "code": "Split.CutterCrossesItself",
+        "error": "The parting mesh folds through itself in 6 place(s), so the cut it would make cannot be trusted. Smooth or move the parting line where it turns sharply, or choose a different parting mesh."
+      }
+    },
+    "SkinBisector": {
+      "surfaceMs": 3493,
+      "slopeWhole": {
+        "areaMm2": 5424.6793,
+        "medianDeg": 66.1,
+        "p90Deg": 85.1,
+        "maxDeg": 90,
+        "pctPast45": 91.8
+      },
+      "slopeMating": {
+        "areaMm2": 1469.1009,
+        "medianDeg": 71.4,
+        "p90Deg": 86,
+        "maxDeg": 90,
+        "pctPast45": 98.7
+      },
+      "singleValued": {
+        "surfaceSelfIntersections": 0,
+        "matingAreaMm2": 1469.1009,
+        "againstAxisMm2": 297.5218,
+        "doubledOverMm2": 47.75,
+        "passes": false
+      },
+      "dihedral": {
+        "rippleAcrossRadialEdges": {
+          "edges": 3488,
+          "medianDeg": 2.1,
+          "p99Deg": 40.9,
+          "maxDeg": 82
+        },
+        "bendAcrossLoopEdges": {
+          "edges": 8065,
+          "medianDeg": 2.8,
+          "p99Deg": 35,
+          "maxDeg": 105.2
+        }
+      },
+      "steep": {
+        "regions": 79,
+        "areaByCauseMm2": {
+          "neither": 1337.4,
+          "line climb": 113,
+          "seal": 17.9
+        },
+        "largest": [
+          {
+            "areaMm2": 1231.5,
+            "cause": "neither",
+            "meanDeg": 72.4,
+            "maxDeg": 90,
+            "lineClimbDeg": 42.8,
+            "nearestToLineMm": 0,
+            "at": [
+              -0.3,
+              10.4,
+              -20
+            ]
+          },
+          {
+            "areaMm2": 105.2,
+            "cause": "neither",
+            "meanDeg": 60.7,
+            "maxDeg": 75.8,
+            "lineClimbDeg": 28,
+            "nearestToLineMm": 0,
+            "at": [
+              2.3,
+              -16.2,
+              -24.7
+            ]
+          },
+          {
+            "areaMm2": 84.7,
+            "cause": "line climb",
+            "meanDeg": 67.7,
+            "maxDeg": 89.7,
+            "lineClimbDeg": 81.4,
+            "nearestToLineMm": 0.3,
+            "at": [
+              -27,
+              -9.2,
+              -29.7
+            ]
+          },
+          {
+            "areaMm2": 28.1,
+            "cause": "line climb",
+            "meanDeg": 78.9,
+            "maxDeg": 89.9,
+            "lineClimbDeg": 72.5,
+            "nearestToLineMm": 0.1,
+            "at": [
+              28.9,
+              -12,
+              -36.3
+            ]
+          },
+          {
+            "areaMm2": 0.7,
+            "cause": "seal",
+            "meanDeg": 68.7,
+            "maxDeg": 68.7,
+            "lineClimbDeg": 28,
+            "nearestToLineMm": 0.7,
+            "at": [
+              24.5,
+              -14.8,
+              -32.2
+            ]
+          },
+          {
+            "areaMm2": 0.6,
+            "cause": "seal",
+            "meanDeg": 69.3,
+            "maxDeg": 69.6,
+            "lineClimbDeg": 30.3,
+            "nearestToLineMm": 0.7,
+            "at": [
+              18,
+              15.1,
+              26.6
+            ]
+          }
+        ]
+      },
+      "seal": {
+        "rimPoints": 1016,
+        "breached": 76,
+        "worstOutsideMm": 17.7847,
+        "applies": false
+      },
+      "cutter": {
+        "watertight": false,
+        "manifold": false,
+        "boundaryEdges": 0,
+        "nonManifoldEdges": 6,
+        "selfIntersections": 0,
+        "triangles": 63540
+      },
+      "cutMs": 1787,
+      "pieces": {
+        "componentsFirstCut": 2,
+        "specksFirstCut": 0,
+        "specksAfterClearing": 0,
+        "substantial": 2,
+        "sharesPct": [
+          51.6524,
+          48.2597
+        ],
+        "watertight": [
+          true,
+          true
+        ],
+        "manifold": [
+          true,
+          true
+        ],
+        "selfIntersections": [
+          0,
+          0
+        ],
+        "applyPath": "returns",
+        "previewPath": "returns"
+      },
+      "volume": {
+        "mouldMm3": 167737.2273,
+        "kerfMm3": 147.4027,
+        "piecesMm3": 167589.8246,
+        "errorMm3": 0,
+        "errorPpm": 0
+      },
+      "unchanged": {
+        "cavityVerticesChecked": 1989,
+        "cavityMoved": 0,
+        "cavityWorstMm": 0,
+        "mouldVerticesMoved": 0,
+        "mouldWorstMm": 0,
+        "pieceVerticesOffMould": 0,
+        "pieceWorstMm": 0,
+        "passes": true
+      },
+      "pullApart": {
+        "direction": "\u002Baxis",
+        "worstMm3": 70.4726,
+        "atMm": 5,
+        "passes": false
+      },
+      "bestPull": {
+        "againstMm2": 256.3,
+        "tiltFromAxisDeg": 5.5
+      },
+      "applied": {
+        "succeeded": false,
+        "code": "Split.CutterNotSolid",
+        "error": "The parting mesh is not a clean closed solid: it has 0 open edge(s) and 6 edge(s) where more than two faces meet, so the cut it would make cannot be trusted. Choose a different parting mesh."
+      }
+    }
+  }
+}
