@@ -120,6 +120,20 @@ internal sealed record Tile(string Label, Raster Image, string? Note = null);
 /// <summary>Composites rendered views into one labelled sheet, and writes legends onto them.</summary>
 internal static class ContactSheet
 {
+    private static readonly AsyncLocal<string?> RunLabel = new();
+
+    /// <summary>
+    /// Something every sheet saved from here on should say of the run it belongs to, such as the wall
+    /// its mould was built with. It goes into the title after the body's name, so two sheets of the
+    /// same body from different runs cannot be mistaken for each other. Kept per flow of execution, so
+    /// one test's label is never drawn on another's sheet.
+    /// </summary>
+    public static string? Label
+    {
+        get => RunLabel.Value;
+        set => RunLabel.Value = value;
+    }
+
     public static void Save(
         string path, IReadOnlyList<Tile> tiles, int columns, int tileSize,
         Rgb background, string title, IReadOnlyList<(string Text, Rgb Colour)> legend)
@@ -141,6 +155,16 @@ internal static class ContactSheet
         using var titleFont = new SKFont(SKTypeface.Default, 26f);
         using var labelFont = new SKFont(SKTypeface.Default, 17f);
         using var noteFont = new SKFont(SKTypeface.Default, 14f);
+
+        if (Label is { Length: > 0 } label)
+        {
+            int colon = title.IndexOf(": ", StringComparison.Ordinal);
+            title = colon < 0 ? $"{title} [{label}]" : $"{title[..colon]} [{label}]{title[colon..]}";
+        }
+
+        // A title too long for its sheet is set smaller rather than cut off.
+        float titleWidth = titleFont.MeasureText(title), room = width - (2 * (pad + 4));
+        if (titleWidth > room) titleFont.Size *= room / titleWidth;
 
         canvas.DrawText(title, pad + 4, 32, SKTextAlign.Left, titleFont, text);
 
