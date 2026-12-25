@@ -10,10 +10,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Parting split (experimental): a fourth parting mesh, **Height field**. It has one height over
   every point seen along the parting axis, so it cannot fold over itself and the halves cannot
   hook each other. It parts all eight test bodies with nothing doubled back and nothing
-  overlapping when slid apart, larynx_large and larynx_small included. It meets the body within a
-  few tenths of a millimetre of the parting line, not exactly on it (6.5 mm at worst on
-  larynx_large, where the line crosses over itself). **Loft to the mould** stays the default; a
-  refused split now suggests **Height field**.
+  overlapping when slid apart, larynx_large and larynx_small included. It meets the body near
+  the parting line, not exactly on it: within a few tenths of a millimetre on average (0.8 mm on
+  larynx_large), and 6.5 mm away at worst on larynx_large, where the line crosses over itself.
+  **Loft to the mould** stays the default; a refused split now suggests **Height field**.
 
 ### Changed
 

@@ -10,7 +10,7 @@ uses, unless another attempt is named. What was tried before this effort is in
 | goal | result |
 |---|---|
 | A split that does not turn back on itself | Met on all eight bodies by the new **Height field** parting mesh: 0 mm² turned over, 0 mm² doubled over, 0 mm³ overlap when the halves are pulled apart. The default loft now meets it on seven; it used to on five. |
-| Overhangs at a minimum | Partly. The loft is flatter on chin and scalp than it was. Nothing tried gets the larynx bodies under the 45° print limit, because the traced parting line itself climbs at up to 88° (larynx_small; 86° on larynx_large) and a surface through a line is at least as steep as the line. |
+| Overhangs at a minimum | Partly. The loft is flatter on chin and scalp than it was. Nothing tried gets the larynx bodies under the 45° print limit, because the traced parting line itself climbs at more than 80° on both, whichever axis it is seen along, and a surface through a line is at least as steep as the line. |
 | Handles larynx moulds | Met. larynx_large and larynx_small both part into two clean halves on the height field. larynx_small now also parts on the loft. |
 
 ## Verdict per body and parting mesh
@@ -52,8 +52,8 @@ watertight halves with volume conserved on all eight moulds (a-01, confirmed ind
 - **The ring is sealed through a thin wall.** The loft starts from a ring 2.5 mm into the body. Where
   larynx_small is about a millimetre thick the ring came out of the far side.
 - **Thickening faces the folds.** Extruding along the area-weighted normal pushes a fold's vertices
-  out through the smaller faces. That made all 75 crossings in larynx_small's loft cutter, from a
-  surface with none.
+  out through the smaller faces. That made the 71 crossings left in larynx_small's loft cutter once
+  the axis was right (75 at the baseline), from a surface with none.
 
 ### The bisector cut by its own solid (track B)
 
@@ -95,17 +95,19 @@ exactly on the line wherever it works.
 | standard | 0 | 0 | 0 |
 
 **The cast still has to be flexed out of a half.** On every body, with every parting mesh, a half
-holds 2% to 9% of the body's own skin facing the wrong way for the pull (larynx_large 9.0% on the
-height field, chin 5.8%, eye 6.7%, standard 3.7%). That is the body and where its rim runs, not the
-parting mesh: the figures differ by a few tenths of a percent between meshes. The gates do not count
-it. It is a hook between a half and the cast, not between the two halves.
+holds 2% to 10% of the body's own skin facing the wrong way for the pull (larynx_large 9.0% on the
+height field, eye 6.7%, chin 5.8%, standard 3.7%). It follows where the rim runs far more than which
+parting mesh is used: on seven bodies the meshes are within a point of each other, and on larynx_small
+the loft holds 4.3% where the height field holds 6.2%. A parting free to leave the rim could hold 2%
+or less on every body, which is the same question as the second open decision below. The gates do not
+count any of this. It is a hook between a half and the cast, not between the two halves.
 
 ## Tried and not kept
 
 | attempt | idea | why not |
 |---|---|---|
 | [a-02](attempts/a-02-let-go-where-it-is-steep/notes.md) | Let the height field leave the line where the line climbs past 45° | chin loses a third of its steep area, but scalp and both larynx bodies are refused for slivers, and scalp's surface breaks out through the skin inside the rim. Left in the code, off. |
-| [a-03](attempts/a-03-held-to-the-nearest-point/notes.md) | Hold each node to the line's height at its nearest point | Both larynx bodies refused at every tolerance tried. Left in the code, off. |
+| [a-03](attempts/a-03-held-to-the-nearest-point/notes.md) | Hold each node to the line's height at its nearest point | Both larynx bodies refused at every tolerance tried, chin and scalp too when held to the line exactly. Left in the code, off. |
 | [a-04](attempts/a-04-on-the-axis-chosen-for-a-height-field/notes.md) | Put the height field on the axis chosen for it | Steeper on chin, larynx_large and larynx_small, further off the line on larynx_large (0.81 → 1.55 mm mean), larynx_small refused for a sliver. The line's fitted normal already minimises the height the line ranges over, which is what a membrane's slope follows. |
 | a-04 | Three differences from track B's membrane, and cones standing on the line | Within 0.3 of a point, or refused. Patches kept in the attempt folder. |
 | [b-02](attempts/b-02-clean-solid-cuts/notes.md) | Track B's own membrane (`SkinMembrane`), with sinking past slivers | Passes all eight, by the same idea as track A's. Not merged: one builder is enough, A's needs no GeometryEngine change and no sinking. It is on `track/split-mould-b`. |
@@ -132,7 +134,7 @@ chosen. A refused split now suggests the height field. GeometryEngine is unchang
 ## Checks
 
 - `Fabolus.Core.Tests`, `--filter "Category!=Diagnostics"`: 409 passed, 0 failed, 11 skipped, on the
-  merge of all three tracks. Nothing under `src/Fabolus.Core` changed after that run.
+  final state.
 - `Fabolus.Wpf.Tests`: 270 passed, 0 failed, 9 skipped, on the final state. It includes the app's own
   recipe put through the call Apply Split makes on larynx_large and larynx_small (height field),
   larynx_small and chin (loft) and nose (bisector): checked, two pieces, no warnings.
