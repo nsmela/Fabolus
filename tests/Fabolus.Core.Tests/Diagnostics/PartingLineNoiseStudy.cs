@@ -55,7 +55,7 @@ public class PartingLineNoiseStudy
         var body = _sut.GetBodyMesh(mould).Value;
         var mesh = body.Mesh;
         var index = _engine.Spatial.IndexFor(mesh).Value;
-        using var projector = new PartingTools(_engine).CreateSurfaceProjector(mesh).Value;
+        using var projector = new BodySkin(index);
 
         double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
         var closed = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();
@@ -139,7 +139,7 @@ public class PartingLineNoiseStudy
         var body = _sut.GetBodyMesh(mould).Value;
         var mesh = body.Mesh;
         var index = _engine.Spatial.IndexFor(mesh).Value;
-        using var projector = new PartingTools(_engine).CreateSurfaceProjector(mesh).Value;
+        using var projector = new BodySkin(index);
 
         double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
         var closed = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();
@@ -164,6 +164,9 @@ public class PartingLineNoiseStudy
                 settings.Add(($"L {basis.LengthMm:F1}, wall {basis.WallShare:F2}, off {off:F2}", basis with { SurfaceToleranceMm = off }));
         if (grid is "one")
             settings.Add(($"L {basis.LengthMm:F1}, wall {basis.WallShare:F2}, off 0.00", basis));
+        if (grid is "float")
+            foreach (double off in new[] { 0.0, 0.3, 0.5, 0.75 })
+                settings.Add(($"L {basis.LengthMm:F1}, wall {basis.WallShare:F2}, off {off:F2}", basis with { SurfaceToleranceMm = off }));
         if (grid is "pick")
             foreach (double length in new[] { 2.5, 4.0 })
                 foreach (double off in new[] { 0.0, 0.25, 0.5 })
@@ -220,7 +223,7 @@ public class PartingLineNoiseStudy
         var body = _sut.GetBodyMesh(mould).Value;
         var mesh = body.Mesh;
         var index = _engine.Spatial.IndexFor(mesh).Value;
-        using var projector = new PartingTools(_engine).CreateSurfaceProjector(mesh).Value;
+        using var projector = new BodySkin(index);
 
         double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
         var closed = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();
@@ -332,7 +335,7 @@ public class PartingLineNoiseStudy
         var body = _sut.GetBodyMesh(mould).Value;
         var mesh = body.Mesh;
         var index = _engine.Spatial.IndexFor(mesh).Value;
-        using var projector = new PartingTools(_engine).CreateSurfaceProjector(mesh).Value;
+        using var projector = new BodySkin(index);
 
         double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
         var closed = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();

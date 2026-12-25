@@ -40,25 +40,34 @@ public sealed record PartingLineFairingOptions
     public double WallShare { get; init; } = 0.5;
 
     /// <summary>
-    /// How far off the body's facets a point of the line may sit, in mm. Zero puts every point on the
-    /// surface.
+    /// How far outside the body's facets a point of the line may float, in mm. Zero puts every point
+    /// on the surface. A point is never let inside the body, whatever this is.
     ///
     /// <para>
     /// A body's mesh is far coarser than its rim is round: on the saved bodies the wall turns through
     /// more than a right angle in five or six millimetres and the faces across it are two to four
     /// millimetres long, so a face's middle lies a few tenths of a millimetre under the corners it
-    /// hangs from. A line held on the facets rides that up and down however straight it runs, which is
-    /// most of the turn a traced line shows between neighbouring samples. Allowing the line to leave
-    /// the facets by about the depth of that sag lets it be the smooth curve the facets approximate.
+    /// hangs from. A line held on the facets rides that up and down however straight it runs along
+    /// the wall, which is most of the turn a traced line shows between neighbouring samples, and no
+    /// line that stays on the facets can be without it. Allowing the line to float by about the depth
+    /// of that sag lets it be the smooth curve the facets approximate: it rests on the high edges and
+    /// bridges the faces between them.
+    /// </para>
+    ///
+    /// <para>
+    /// Outside only, so that the line is never hidden under the surface it is drawn on. It needs a
+    /// surface that can tell its sides apart (<see cref="ISurfaceSide"/>); given one that cannot, the
+    /// line is kept within this distance of the facets on either side.
     /// </para>
     /// </summary>
     public double SurfaceToleranceMm { get; init; }
 
     /// <summary>
-    /// How far off the facets the line may sit while it is being faired, in mm, whatever
-    /// <see cref="SurfaceToleranceMm"/> then holds the result to. The curve is found a little off the
-    /// facets and then put back, because a curve made to be straight <em>on</em> the facets dodges
-    /// sideways round every one of them.
+    /// How far off the facets, either side, the line may sit while it is being faired for a result
+    /// that is to lie on them (<see cref="SurfaceToleranceMm"/> of zero), in mm. The curve is found a
+    /// little off the facets and then put back, because a curve made to be straight <em>on</em> the
+    /// facets dodges sideways round every one of them. Not used for a line that is allowed to float:
+    /// that one is faired inside the room it is given and needs no putting back.
     /// </summary>
     public double FacetAllowanceMm { get; init; } = 0.5;
 
@@ -131,9 +140,9 @@ public static class PartingLineFairing
     private const double NarrowestBoundMm = 0.25;
 
     /// <summary>
-    /// How far from the rim's median a wall's measured width may be, as a ratio either way, and still
-    /// be believed. Outside it the two nearest crease points are not across one wall from each other,
-    /// and the line is left to the traced position there.
+    /// How many times the rim's median width a wall's measured width may be and still be believed.
+    /// Past it the two nearest crease points are not across one wall from each other, and the line is
+    /// left unbounded there.
     /// </summary>
     private const double BelievedWidthRatio = 3.0;
 
@@ -143,15 +152,6 @@ public static class PartingLineFairing
     /// on.
     /// </summary>
     private const double LongestReachMm = 1.0;
-
-    /// <summary>The point, or the nearest point within <paramref name="tolerance"/> of the surface.</summary>
-    private static Vector3 Within(ISurfaceProjector projector, Vector3 point, double tolerance)
-    {
-        var on = projector.Project(point);
-        var off = point - on;
-        double distance = off.Length;
-        return distance <= tolerance || distance < 1e-12 ? point : on + (off * (tolerance / distance));
-    }
 
     /// <summary>Fairs every loop of a line against the rim wall each one runs in.</summary>
     public static PartingLine Fair(
@@ -191,8 +191,25 @@ public static class PartingLineFairing
         double stiffness = Math.Pow(options.LengthMm / spacing, 4.0);
         var wall = Wall.Along(loop, band, options, spacing);
 
-        double fitTolerance = Math.Max(options.SurfaceToleranceMm, options.FacetAllowanceMm);
         double keptTolerance = Math.Max(options.SurfaceToleranceMm, 0.0);
+
+        // A line that may float is faired in the room it will be left in: outside the facets, by no
+        // more than it is allowed. One that is to lie on them is faired a little off them either side
+        // and put back afterwards.
+        var side = projector as ISurfaceSide;
+        bool floats = keptTolerance > 0.0 && side is not null;
+        double fitTolerance = floats ? keptTolerance : Math.Max(keptTolerance, options.FacetAllowanceMm);
+
+        Vector3 Place(Vector3 point, double tolerance)
+        {
+            bool inside = false;
+            var on = floats ? side!.Project(point, out inside) : projector!.Project(point);
+            if (inside) return on;
+
+            var off = point - on;
+            double distance = off.Length;
+            return distance <= tolerance || distance < 1e-12 ? point : on + (off * (tolerance / distance));
+        }
 
         Vector3 Hold(int i, Vector3 point, Vector3 near, double tolerance)
         {
@@ -211,10 +228,7 @@ public static class PartingLineFairing
                 point = wall.Hold(i, point);
                 if (projector is null) break;
 
-                var on = projector.Project(point);
-                var off = point - on;
-                double distance = off.Length;
-                point = distance <= tolerance || distance < 1e-12 ? point : on + (off * (tolerance / distance));
+                point = Place(point, tolerance);
             }
 
             return point;
@@ -222,12 +236,12 @@ public static class PartingLineFairing
 
         var fair = Solve(loop, stiffness, (i, p, near) => Hold(i, p, near, fitTolerance), options.MaxIterations, out int iterations);
 
-        // Put back to the distance the caller allows. With none allowed this is the fair curve's
-        // nearest point on the facets: it rises and falls as they do, and runs along the wall as the
-        // curve did.
+        // Put back to where the caller allows. With nothing allowed off the surface this is the fair
+        // curve's nearest point on the facets: it rises and falls as they do, and runs along the wall
+        // as the curve did. A line that floats is already where it may be, and this changes nothing.
         var result = new Vector3[n];
         for (int i = 0; i < n; i++)
-            result[i] = projector is null ? fair[i] : Within(projector, fair[i], keptTolerance);
+            result[i] = projector is null ? fair[i] : Place(fair[i], keptTolerance);
 
         var moved = new double[n];
         double offSurface = 0.0;
@@ -473,7 +487,11 @@ public static class PartingLineFairing
 
             for (int i = 0; i < n; i++)
             {
-                if (width[i] < median / BelievedWidthRatio || width[i] > median * BelievedWidthRatio) continue;
+                // A reading far wider than the rest is two crease points that are not across one wall
+                // from each other, and says nothing about where the wall is. A narrow one is kept: it
+                // is where the rim necks, which is where a line most needs holding, and if it is a
+                // misreading the rule below stops it doing harm.
+                if (width[i] > median * BelievedWidthRatio) continue;
 
                 // Never drawn inside where the trace already is. The bound is there to stop the fair
                 // curve cutting across a bend, not to centre the line again: the stages before this
@@ -482,6 +500,11 @@ public static class PartingLineFairing
                 // would drag the line sideways by the difference and put a kink at each end of it.
                 double traced = Math.Abs((loop[i] - middle[i]).Dot(across[i]));
                 double share = Math.Max(options.WallShare * Math.Min(width[i], broad[i].X) * 0.5, NarrowestBoundMm);
+
+                // The narrowest bound is still not drawn past the creases themselves, unless more than
+                // the whole wall was asked for.
+                if (options.WallShare <= 1.0) share = Math.Min(share, width[i] * 0.5);
+
                 reach[i] = Math.Max(share, traced);
             }
 

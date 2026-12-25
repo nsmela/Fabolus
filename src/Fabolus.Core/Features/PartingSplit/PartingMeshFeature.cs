@@ -288,9 +288,13 @@ public sealed class PartingMeshFeature
         // - a crease found on mesh edges, a walk steered by facet normals, a projection onto a face -
         // and every one of those is uncertain by about as much as the wobble it leaves. Only the line's
         // own length can say which is which, so that is where the question is put.
-        return fairing is null
-            ? treated
-            : PartingLineFairing.Fair(treated, walls, fairing, held);
+        if (fairing is null) return treated;
+
+        // The body's skin with its sides told apart, which the projector the stages above share does
+        // not do: a line allowed to float off the facets floats outside them, never inside.
+        var skin = _engine.Spatial.IndexFor(body.Mesh);
+        return PartingLineFairing.Fair(
+            treated, walls, fairing, skin.IsSuccess ? new BodySkin(skin.Value) : held);
     }
 
     /// <summary>
@@ -391,7 +395,12 @@ public sealed class PartingMeshFeature
             if (graph is null) continue;
 
             taken[best] = true;
-            var sectioned = PartingLineEditor.Seed(line.Loops[best], band);
+
+            // An edited line is held to the body's surface when the recipe rebuilds it, and the editor
+            // keeps every point it is not asked to move. So a line traced a little off the facets -
+            // which fairing allows when it is asked to - is put on them before it is taken in; a
+            // point already on the body is left exactly where it is.
+            var sectioned = PartingLineEditor.Seed(OnBody(index.Value, line.Loops[best]), band);
             if (sectioned.Anchors.Count == 0) continue;
 
             rims.Add(new PartingRimEdit(sectioned, graph));
@@ -401,6 +410,26 @@ public sealed class PartingMeshFeature
             ? new Error("Geometry.NoEditableRim",
                 "No rim of this body could be put into an editable form.")
             : Result.Success(new PartingLineEdit(rims));
+    }
+
+    /// <summary>
+    /// The loop with every point further off the body than half of what an edited line is allowed
+    /// moved to the closest point of it. The loop itself when no point is.
+    /// </summary>
+    private static IReadOnlyList<Vector3> OnBody(
+        GeometryEngine.Core.Geometry.ISpatialIndex index, IReadOnlyList<Vector3> loop)
+    {
+        Vector3[]? moved = null;
+        for (int i = 0; i < loop.Count; i++)
+        {
+            var closest = index.ClosestPoint(loop[i]);
+            if (!closest.HasValue || closest.Value.Distance <= EditedLineToleranceMm * 0.5) continue;
+
+            moved ??= loop.ToArray();
+            moved[i] = closest.Value.Point;
+        }
+
+        return moved ?? loop;
     }
 
     /// <summary>How finely a loop is sampled for the faces it crosses, in mm - well under any edge.</summary>

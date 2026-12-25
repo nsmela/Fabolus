@@ -158,6 +158,76 @@ public class PartingLineFairingFeatureTests
         }
     }
 
+    // ---------------------------------------------------------------- a line allowed off the facets
+
+    private static PartingLineParameters Floating(double mm) =>
+        Traced with { Fairing = PartingLineFairingOptions.Default with { SurfaceToleranceMm = mm } };
+
+    [Theory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void ALineAllowedToFloat_IsNeverInsideTheBody_NorFurtherOutThanItWasAllowed(string file)
+    {
+        const double allowed = 0.5;
+
+        var body = Body(file);
+        var index = _engine.Spatial.IndexFor(body.Mesh).Value;
+
+        var line = Line(body, Floating(allowed));
+
+        double furthest = 0.0;
+        foreach (var p in line.Loops.SelectMany(loop => loop))
+        {
+            var closest = index.ClosestPoint(p).Value;
+            Vector3 on = closest.Point;
+            Vector3 facing = closest.Normal;
+
+            closest.Distance.Should().BeLessThan(allowed + 1e-6);
+            if (closest.Distance > 1e-6)
+                (p - on).Dot(facing).Should().BeGreaterThan(0.0, "the line floats outside the facets, where it can be seen");
+
+            furthest = Math.Max(furthest, closest.Distance);
+        }
+
+        furthest.Should().BeGreaterThan(0.05, "and somewhere it does float: that is what the allowance is for");
+    }
+
+    [Theory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void ALineAllowedToFloat_TurnsLessThanOneHeldOnTheFacets(string file)
+    {
+        var body = Body(file);
+
+        var onFacets = Line(body, Faired);
+        var floating = Line(body, Floating(0.5));
+
+        double held = TurnRmsDeg(onFacets.Loops[0]);
+        double free = TurnRmsDeg(floating.Loops[0]);
+        free.Should().BeLessThan(held * 0.9, $"on the facets the line turns {held:F1} degrees RMS, most of it riding them");
+    }
+
+    [Fact]
+    public void AFloatingLine_IsPutOnTheBodyAsItIsTakenIntoTheEditor()
+    {
+        var body = Body("chin.3mf");
+        var index = _engine.Spatial.IndexFor(body.Mesh).Value;
+        var floating = Line(body, Floating(0.5));
+
+        var edit = _sut.BeginPartingLineEdit(body, floating);
+        edit.IsSuccess.Should().BeTrue(edit.IsFailure ? edit.Error.Description : "");
+
+        var seeded = edit.Value.ToPartingLine();
+        seeded.Loops.SelectMany(loop => loop).Max(p => index.ClosestPoint(p).Value.Distance)
+            .Should().BeLessThan(PartingMeshFeature.EditedLineToleranceMm, "an edited line is held to the body");
+
+        var kept = _sut.GeneratePartingLineFromBody(body, Floating(0.5) with { Edited = EditedPartingLine.From(seeded) });
+        kept.IsSuccess.Should().BeTrue(kept.IsFailure ? kept.Error.Description : "");
+    }
+
     [Fact]
     public void FairingGivesTheSameLineEveryTime()
     {
@@ -238,15 +308,27 @@ public class PartingLineFairingFeatureTests
 
     // ---------------------------------------------------------------- the measure
 
-    /// <summary>
-    /// How much the line turns from side to side within the surface, RMS in degrees between samples
-    /// 2 mm apart. The surface's facing is taken over a few millimetres of the line, so riding over
-    /// one tilted facet is not counted as steering.
-    /// </summary>
-    private static double SteerRmsDeg(IReadOnlyList<Vector3> loop, global::GeometryEngine.Core.Geometry.ISpatialIndex index)
+    /// <summary>How much the line turns between samples 2 mm apart, RMS in degrees, in space.</summary>
+    private static double TurnRmsDeg(IReadOnlyList<Vector3> loop)
     {
-        const double spacing = 2.0;
+        var even = Evenly(loop, 2.0);
+        int count = even.Length;
 
+        double total = 0.0;
+        for (int i = 0; i < count; i++)
+        {
+            var a = even[i] - even[(i - 1 + count) % count];
+            var b = even[(i + 1) % count] - even[i];
+            double cosine = Math.Clamp(a.Dot(b) / Math.Max(a.Length * b.Length, 1e-12), -1.0, 1.0);
+            double degrees = Math.Acos(cosine) * 180.0 / Math.PI;
+            total += degrees * degrees;
+        }
+
+        return Math.Sqrt(total / count);
+    }
+
+    private static Vector3[] Evenly(IReadOnlyList<Vector3> loop, double spacing)
+    {
         int n = loop.Count;
         var cumulative = new double[n + 1];
         for (int i = 0; i < n; i++) cumulative[i + 1] = cumulative[i] + loop[i].DistanceTo(loop[(i + 1) % n]);
@@ -263,7 +345,20 @@ public class PartingLineFairingFeatureTests
             even[k] = loop[segment].LerpTo(loop[(segment + 1) % n], t);
         }
 
-        var facing = even.Select(p => index.ClosestPoint(p).Value.Normal).ToArray();
+        return even;
+    }
+
+    /// <summary>
+    /// How much the line turns from side to side within the surface, RMS in degrees between samples
+    /// 2 mm apart. The surface's facing is taken over a few millimetres of the line, so riding over
+    /// one tilted facet is not counted as steering.
+    /// </summary>
+    private static double SteerRmsDeg(IReadOnlyList<Vector3> loop, global::GeometryEngine.Core.Geometry.ISpatialIndex index)
+    {
+        var even = Evenly(loop, 2.0);
+        int count = even.Length;
+
+        var facing = even.Select(p => (Vector3)index.ClosestPoint(p).Value.Normal).ToArray();
         var smooth = new Vector3[count];
         for (int i = 0; i < count; i++)
         {

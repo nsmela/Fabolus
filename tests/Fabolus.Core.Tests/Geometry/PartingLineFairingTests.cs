@@ -144,6 +144,47 @@ public class PartingLineFairingTests
     }
 
     [Fact]
+    public void WhereTheWallNecks_TheLineIsStillHeldBetweenItsCreases()
+    {
+        // A wall six millimetres wide that necks to one over a short stretch, on a rim that rises
+        // through the neck: narrower there than a third of the rest, which is where a stiff line
+        // would most easily cut outside it.
+        const int count = 126;
+
+        Vector3[] Crease(double side)
+        {
+            var points = Ring(count);
+            for (int i = 0; i < count; i++)
+            {
+                double angle = Math.Tau * i / count;
+                double near = (angle - Math.PI) * Radius;
+                double half = 3.0 - (2.5 * Math.Exp(-near * near / 18.0));
+                double rise = 4.0 / (1.0 + Math.Exp(-near / 1.5));
+                points[i] = new Vector3(points[i].X, points[i].Y, rise + (side * half));
+            }
+
+            return points;
+        }
+
+        var band = new PartingBand(
+            new RidgeContour(Crease(-1.0), IsClosed: true),
+            new RidgeContour(Crease(+1.0), IsClosed: true));
+        var middle = Crease(0.0);
+
+        var fair = PartingLineFairing.Fair(
+            middle, band, out _, PartingLineFairingOptions.Default with { LengthMm = 12.0 });
+
+        foreach (var p in fair)
+        {
+            var a = PartingBand.Closest(p, band.First).Point;
+            var b = PartingBand.Closest(p, band.Second).Point;
+            var chord = b - a;
+            double at = (p - a).Dot(chord) / chord.LengthSquared;
+            at.Should().BeInRange(0.0, 1.0, "the line is between the two creases, at the neck as anywhere");
+        }
+    }
+
+    [Fact]
     public void FairingKeepsThePointCount_AndGivesTheSameAnswerTwice()
     {
         var loop = Ring(97, amplitude: 0.5, wavelengthMm: WholeWaves(7.0));
