@@ -1,0 +1,32 @@
+diff --git a/src/Fabolus.Core/Geometry/HeightFieldParting.cs b/src/Fabolus.Core/Geometry/HeightFieldParting.cs
+index 14c54ea..f53e9cc 100644
+--- a/src/Fabolus.Core/Geometry/HeightFieldParting.cs
++++ b/src/Fabolus.Core/Geometry/HeightFieldParting.cs
+@@ -811,8 +811,10 @@ public static class HeightFieldParting
+     /// </para>
+     ///
+     /// <para>
+-    /// An edge between two nodes inside the body weighs almost nothing. The surface there is cut away
+-    /// with the cavity, so it should have no say in where the mating face goes.
++    /// An edge with either end inside the body weighs almost nothing. The surface there is cut away
++    /// with the cavity, so it should have no say in where the mating face goes - and that includes the
++    /// edge from a node at the rim to its neighbour just inside, which would otherwise carry the slope
++    /// of the body's own edge out across the mating face.
+     /// </para>
+     /// </summary>
+     private static void Relax(Level level, double spacing, double slope, bool held, int maxSweeps)
+@@ -847,10 +849,10 @@ public static class HeightFieldParting
+                     int n = (j * nu) + i, count = 0;
+                     bool inside = inBody[n];
+ 
+-                    if (i > 0) { hk[count] = h[n - 1]; wk[count++] = inside && inBody[n - 1] ? CavityWeight : 1.0; }
+-                    if (i < nu - 1) { hk[count] = h[n + 1]; wk[count++] = inside && inBody[n + 1] ? CavityWeight : 1.0; }
+-                    if (j > 0) { hk[count] = h[n - nu]; wk[count++] = inside && inBody[n - nu] ? CavityWeight : 1.0; }
+-                    if (j < nv - 1) { hk[count] = h[n + nu]; wk[count++] = inside && inBody[n + nu] ? CavityWeight : 1.0; }
++                    if (i > 0) { hk[count] = h[n - 1]; wk[count++] = inside || inBody[n - 1] ? CavityWeight : 1.0; }
++                    if (i < nu - 1) { hk[count] = h[n + 1]; wk[count++] = inside || inBody[n + 1] ? CavityWeight : 1.0; }
++                    if (j > 0) { hk[count] = h[n - nu]; wk[count++] = inside || inBody[n - nu] ? CavityWeight : 1.0; }
++                    if (j < nv - 1) { hk[count] = h[n + nu]; wk[count++] = inside || inBody[n + nu] ? CavityWeight : 1.0; }
+ 
+                     double best = Cheapest(hk, wk, count, low[n], high[n], hold, reach);
+                     double next = best;
