@@ -11,20 +11,24 @@
 #   --sweep <sweep>   only one sweep (MouldLoft, SurfaceSweep, SkinBisector, or one this branch adds).
 #   --no-build        skip the build (the binaries are already current).
 #   --baseline <dir>  folder to compare against. Default: docs/split-mould/attempts/00-baseline.
+#   --wall <w,b>      build every body's mould again with a wall of <w> mm and a base and top of <b> mm
+#                     (e.g. --wall 5,5) instead of using the mould saved in the fixture, which has 2,2.
+#                     The same as setting FABOLUS_SCORECARD_WALL, which is passed through if set.
 #
 # Scorecard runs take most of the machine's free memory, so they are taken one at a time across every
 # worktree through a lock folder. A run waits its turn; a lock older than 25 minutes is taken over.
 set -u
 
-name="${1:?usage: record-attempt.sh <name> [--bodies text] [--sweep sweep] [--no-build] [--baseline dir]}"
+name="${1:?usage: record-attempt.sh <name> [--bodies text] [--sweep sweep] [--no-build] [--baseline dir] [--wall wall,base]}"
 shift
-bodies=""; sweep=""; build=1; baseline="docs/split-mould/attempts/00-baseline"
+bodies=""; sweep=""; build=1; baseline="docs/split-mould/attempts/00-baseline"; wall="${FABOLUS_SCORECARD_WALL:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --bodies) bodies="$2"; shift 2 ;;
     --sweep) sweep="$2"; shift 2 ;;
     --no-build) build=0; shift ;;
     --baseline) baseline="$2"; shift 2 ;;
+    --wall) wall="$2"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -59,7 +63,8 @@ fi
 filter="FullyQualifiedName~PartingScorecard.Score"
 [ -n "$bodies" ] && filter="$filter&DisplayName~$bodies"
 
-FABOLUS_DIAGNOSTICS=1 FABOLUS_SCORECARD_DIR="$out" FABOLUS_SCORECARD_SWEEP="$sweep" \
+if [ -n "$wall" ]; then echo "moulds rebuilt at wall,base = $wall mm"; else echo "moulds as saved in the fixtures"; fi
+FABOLUS_DIAGNOSTICS=1 FABOLUS_SCORECARD_DIR="$out" FABOLUS_SCORECARD_SWEEP="$sweep" FABOLUS_SCORECARD_WALL="$wall" \
   dotnet test "$project" -c Release --no-build --filter "$filter" 2>&1 | tail -6
 
 if [ -d "$baseline" ]; then

@@ -41,7 +41,7 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// </summary>
 [Collection("GeometryEngine collection")]
 [Trait("Category", "Diagnostics")]
-public class PartingScorecard
+public partial class PartingScorecard
 {
     /// <summary>The print limit the goal is stated against: no mating face steeper than this.</summary>
     private const double SteepDeg = 45.0;
@@ -366,6 +366,7 @@ public class PartingScorecard
     {
         string path = Asset(file);
         var (mould, record) = Open(path);
+        (mould, record) = AtChosenWall(mould, record, card);
         var body = _sut.GetBodyMesh(mould).Value;
         var bodyIndex = _engine.Spatial.IndexFor(body.Mesh).Value;
         var mouldIndex = _engine.Spatial.IndexFor(mould.Mesh).Value;
@@ -462,8 +463,13 @@ public class PartingScorecard
         };
 
         if (!string.IsNullOrWhiteSpace(directory))
+        {
             DrawLine(Path.Combine(directory, id + "-line.png"), id, body.Mesh, line, bands, axis, turnings, biases);
             DrawAxis(Path.Combine(directory, id + "-axis.png"), id, body.Mesh, line, axis);
+        }
+
+        // ------------------------------------------------------------ is the line any good, and the mould
+        card["quality"] = QualityOfBody(mould, line, bodyIndex);
 
         // ------------------------------------------------------------ each sweep
         var sweeps = new Dictionary<string, object?>();
@@ -501,6 +507,8 @@ public class PartingScorecard
                  ("inside the body (seal strip)", SealStrip), ("parting line", LineColour),
                  ("where a height field really parts the body", Realised)]);
         }
+
+        if (!string.IsNullOrWhiteSpace(directory)) SaveHalves(directory, id);
     }
 
     // ==================================================================== the line
@@ -995,6 +1003,11 @@ public class PartingScorecard
         // every mating face can be seen from some other direction, the flange is sound and the axis is
         // what wants changing; if none can, the surface itself hooks.
         result["bestPull"] = BestPull(flange, mating, axis);
+
+        // ---------------------------------------------------------------- is it any good
+        // Asked of the finished halves, and only for the parting meshes the app would really use.
+        if (QualityOfSweep(sweep, pieces, line, axis, bodyIndex, mouldIndex, !string.IsNullOrWhiteSpace(directory)) is { } quality)
+            result["quality"] = quality;
 
         // ---------------------------------------------------------------- what Apply really returns
         // Everything above follows the stages the view shows. This is the one call Apply Split makes,
