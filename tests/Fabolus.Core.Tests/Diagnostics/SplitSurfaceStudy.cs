@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Fabolus.Core.Features.MeshIO;
+using Fabolus.Core.Features.Moulds;
 using Fabolus.Core.Features.PartingSplit;
 using Fabolus.Core.Geometry;
 using Fabolus.Tests.Diagnostics;
@@ -25,7 +26,7 @@ namespace Fabolus.Core.Tests.Diagnostics;
 ///
 /// <para>
 /// Settings for a scratch run: <c>FABOLUS_STUDY_SMOOTH</c> (strength the traced line is smoothed by
-/// first, 0 for the line as traced), <c>FABOLUS_STUDY_FOCUS</c> ("x,y,z,radius" for one more close-up),
+/// first, 0 for the line as traced), <c>FABOLUS_STUDY_FOCUS</c> ("x,y,z,radius" for one more close-up, "speck,radius" for the first speck),
 /// and the <c>FABOLUS_HEIGHTFIELD_*</c> settings the scorecard reads.
 /// </para>
 /// </summary>
@@ -73,7 +74,7 @@ public class SplitSurfaceStudy
         string? directory = Environment.GetEnvironmentVariable("FABOLUS_STUDY_DIR");
 
         var workspace = new ImportMesh(_engine).Execute(Workspace.CreateEmpty(), Asset(file)).Value;
-        var mould = MouldMesh.Create(workspace.GetActiveMesh().Value, workspace.GetActiveRecord().Value).Value;
+        var mould = Rewalled(MouldMesh.Create(workspace.GetActiveMesh().Value, workspace.GetActiveRecord().Value).Value, workspace.GetActiveRecord().Value);
         var body = _sut.GetBodyMesh(mould).Value;
         var line = _sut.GeneratePartingLineFromBody(body, new PartingLineParameters
         {
@@ -132,6 +133,19 @@ public class SplitSurfaceStudy
             (lower, upper) = (halves.Value.Positive, halves.Value.Negative);
         }
 
+        // Whatever the cut left that is not a piece of mould: where, and how much.
+        var specks = new List<string>();
+        Vector3? firstSpeck = null;
+        foreach (var (name, half) in new[] { ("lower", lower), ("upper", upper) })
+            foreach (var component in _engine.Evaluators.SeparateComponents(half).Value.Where(PartingPieces.IsSpeck))
+            {
+                var centre = component.Vertices.Aggregate(Vector3.Zero, (sum, p) => sum + p) / component.Vertices.Length;
+                double span = component.Vertices.Max(p => p.DistanceTo(centre));
+                firstSpeck ??= centre;
+                specks.Add(string.Create(CultureInfo.InvariantCulture,
+                    $"    speck in the {name} half: {PartingPieces.Volume(component):F3} mm3, {component.TriangleCount} tris, within {span:F1} mm of ({centre.X:F1}, {centre.Y:F1}, {centre.Z:F1})"));
+            }
+
         var mouldIndex = _engine.Spatial.IndexFor(mould.Mesh).Value;
         var bodyIndex = _engine.Spatial.IndexFor(body.Mesh).Value;
         var qLower = SplitHalfQuality.Measure(_engine, lower, mouldIndex, bodyIndex);
@@ -146,7 +160,8 @@ public class SplitSurfaceStudy
         double mouldVolume = PartingPieces.Volume(mould.Mesh);
         _out.WriteLine(
             $"=== {id}: {verdict}; surface {surfaceMs} ms, cut {cutMs} ms; halves {100.0 * PartingPieces.Volume(lower) / mouldVolume:F1}% / " +
-            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}");
+            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}; specks {specks.Count}");
+        foreach (string speck in specks.Take(12)) _out.WriteLine(speck);
         _out.WriteLine(
             $"  parted off the traced line: mean {off.Mean:F3} mm, p90 {off.P90:F3}, max {off.Max:F2} mm, {off.PctPast1:F1}% of its length more than 1 mm off, " +
             $"{off.PctPastQuarter:F1}% more than 0.25 mm");
@@ -247,7 +262,7 @@ public class SplitSurfaceStudy
                 orbit.Add(new Tile(view.Name, close));
             }
 
-            if (FocusOn(lower, upper, axis) is { } focus)
+            if (FocusOn(lower, upper, axis, firstSpeck) is { } focus)
             {
                 foreach (var (label, look) in new[] { ("face on", towards), ("oblique", (towards * 0.7) + (u * 0.5) + (v * 0.5)), ("oblique, other side", (towards * 0.7) - (u * 0.5) - (v * 0.5)) })
                 {
@@ -286,6 +301,113 @@ public class SplitSurfaceStudy
                 [new Tile(view.Name, raster), new Tile(side.Name, sideRaster)], 2, Large, Options.Background, title,
                 [("traced line", LineColour), ("where the lower half's face meets the cavity", Realised)]);
         }
+    }
+
+    /// <summary>
+    /// The mould as saved, or - with FABOLUS_STUDY_WALL set to "wall,base" in mm - the same shape of
+    /// mould rebuilt round the same body with that wall and that much under and over it. The fixtures
+    /// are all saved with two millimetres of each, which is the least the app allows.
+    /// </summary>
+    private MouldMesh Rewalled(MouldMesh saved, MeshRecord record)
+    {
+        if (Environment.GetEnvironmentVariable("FABOLUS_STUDY_WALL") is not { Length: > 0 } text) return saved;
+
+        var parts = text.Split(',').Select(x => double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+        double wall = parts[0], ends = parts.Length > 1 ? parts[1] : parts[0];
+        MouldDefinition definition = record.MouldDefinition() switch
+        {
+            ConvexMouldDefinition convex => convex with { OffsetXY = wall, OffsetBottom = ends, OffsetTop = ends },
+            ConcaveMouldDefinition concave => concave with { OffsetXY = wall, OffsetBottom = ends, OffsetTop = ends },
+            ContouredMouldDefinition contoured => contoured with { OffsetXY = wall },
+            var other => throw new InvalidOperationException($"No way to rewall a {other?.GetType().Name ?? "missing"} mould."),
+        };
+
+        var body = saved.RecoverBody(_engine).Value;
+        var rebuilt = definition.Apply(_engine, body).Value;
+        _out.WriteLine($"    mould rebuilt as {definition.Describe()} with wall {wall:F1} and {ends:F1} under and over: {rebuilt.TriangleCount} tris");
+        return MouldMesh.Create(rebuilt, record).Value;
+    }
+
+    /// <summary>
+    /// The traced line seen along the axis the height field is built on: how its points are spaced, and
+    /// every place its footprint crosses itself or another loop, with how much of the line the crossing
+    /// cuts off and how far apart in height the two strands are there.
+    /// </summary>
+    [DiagnosticTheory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void LineFootprint(string file)
+    {
+        var workspace = new ImportMesh(_engine).Execute(Workspace.CreateEmpty(), Asset(file)).Value;
+        var mould = MouldMesh.Create(workspace.GetActiveMesh().Value, workspace.GetActiveRecord().Value).Value;
+        var body = _sut.GetBodyMesh(mould).Value;
+        var line = _sut.GeneratePartingLineFromBody(body, new PartingLineParameters
+        {
+            Source = PartingLineSource.ExtrusionBorder,
+            PullDirection = Vector3.UnitY,
+        }).Value;
+        var axis = PartingMeshFeature.ResolveAxis(line, SplitSurfaceRecipe.FromEnvironment()).Value.Axis.Normalize();
+        var (u, v) = HeightFieldParting.Frame(axis);
+
+        _out.WriteLine($"=== {file}: {line.Loops.Count} loop(s); body {body.Mesh.TriangleCount} tris, mould {mould.Mesh.TriangleCount} tris");
+        for (int l = 0; l < line.Loops.Count; l++)
+        {
+            var loop = line.Loops[l];
+            var steps = Enumerable.Range(0, loop.Count).Select(i => loop[i].DistanceTo(loop[(i + 1) % loop.Count])).OrderBy(x => x).ToArray();
+            var flat = Enumerable.Range(0, loop.Count).Select(i =>
+            {
+                var d = loop[(i + 1) % loop.Count] - loop[i];
+                return Math.Sqrt((d.Dot(u) * d.Dot(u)) + (d.Dot(v) * d.Dot(v)));
+            }).OrderBy(x => x).ToArray();
+            _out.WriteLine(
+                $"  loop {l}: {loop.Count} points, {steps.Sum():F0} mm; step min {steps[0]:F3} median {steps[steps.Length / 2]:F2} max {steps[^1]:F2}; " +
+                $"footprint step min {flat[0]:F4} median {flat[flat.Length / 2]:F2}; height range {loop.Max(p => p.Dot(axis)) - loop.Min(p => p.Dot(axis)):F1} mm");
+        }
+
+        if (Environment.GetEnvironmentVariable("FABOLUS_STUDY_DIR") is { Length: > 0 } dump)
+        {
+            Directory.CreateDirectory(dump);
+            string id = Path.GetFileNameWithoutExtension(file).Replace(' ', '_');
+            File.WriteAllLines(Path.Combine(dump, id + "-line.csv"), line.Loops.SelectMany((loop, l) => loop.Select((p, i) =>
+                string.Create(CultureInfo.InvariantCulture, $"{l},{i},{p.Dot(u):F4},{p.Dot(v):F4},{p.Dot(axis):F4}"))));
+        }
+
+        for (int la = 0; la < line.Loops.Count; la++)
+            for (int lb = la; lb < line.Loops.Count; lb++)
+            {
+                var a = line.Loops[la];
+                var b = line.Loops[lb];
+                double round = Enumerable.Range(0, a.Count).Sum(i => a[i].DistanceTo(a[(i + 1) % a.Count]));
+                var along = new double[a.Count + 1];
+                for (int i = 0; i < a.Count; i++) along[i + 1] = along[i] + a[i].DistanceTo(a[(i + 1) % a.Count]);
+
+                for (int i = 0; i < a.Count; i++)
+                    for (int j = la == lb ? i + 2 : 0; j < b.Count; j++)
+                    {
+                        if (la == lb && i == 0 && j == b.Count - 1) continue;
+                        Vector3 p0 = a[i], p1 = a[(i + 1) % a.Count], q0 = b[j], q1 = b[(j + 1) % b.Count];
+                        double ax = p0.Dot(u), ay = p0.Dot(v), bx = p1.Dot(u), by = p1.Dot(v);
+                        double cx = q0.Dot(u), cy = q0.Dot(v), dx = q1.Dot(u), dy = q1.Dot(v);
+                        double den = ((bx - ax) * (dy - cy)) - ((by - ay) * (dx - cx));
+                        if (Math.Abs(den) < 1e-12) continue;
+                        double s = (((cx - ax) * (dy - cy)) - ((cy - ay) * (dx - cx))) / den;
+                        double t = (((cx - ax) * (by - ay)) - ((cy - ay) * (bx - ax))) / den;
+                        if (s < 0 || s > 1 || t < 0 || t > 1) continue;
+
+                        double za = p0.Dot(axis) + (s * (p1 - p0).Dot(axis)), zb = q0.Dot(axis) + (t * (q1 - q0).Dot(axis));
+                        string cut = la == lb
+                            ? $"cuts off {Math.Min(along[j] - along[i], round - (along[j] - along[i])):F1} mm of {round:F0}"
+                            : "two loops";
+                        var at = p0.LerpTo(p1, s);
+                        _out.WriteLine($"  crossing: loop {la} seg {i} x loop {lb} seg {j}; {cut}; heights {za:F2} and {zb:F2} ({Math.Abs(za - zb):F2} apart); at ({at.X:F1}, {at.Y:F1}, {at.Z:F1})");
+                    }
+            }
     }
 
     private static Dictionary<string, object?> Describe(SplitHalfQuality q) => new()
@@ -334,9 +456,11 @@ public class SplitSurfaceStudy
     /// FABOLUS_STUDY_FOCUS: "x,y,z,radius" for a point of the model, or "lower,px,py,radius" /
     /// "upper,px,py,radius" for whatever of that half shows at a pixel of its face-on tile.
     /// </summary>
-    private static (Vector3 At, double Radius)? FocusOn(IMesh lower, IMesh upper, Vector3 axis)
+    private static (Vector3 At, double Radius)? FocusOn(IMesh lower, IMesh upper, Vector3 axis, Vector3? speck)
     {
         var parts = Environment.GetEnvironmentVariable("FABOLUS_STUDY_FOCUS")?.Split(',');
+        if (parts is { Length: 2 } && parts[0] == "speck")
+            return speck is { } first ? (first, double.Parse(parts[1], CultureInfo.InvariantCulture)) : null;
         if (parts is not { Length: 4 }) return null;
 
         var n = parts.Skip(1).Select(p => double.Parse(p, CultureInfo.InvariantCulture)).ToArray();
@@ -407,5 +531,9 @@ internal static class SplitSurfaceRecipe
         HeightFieldLineToleranceMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LINE_TOLERANCE", -1.0) is var tolerance && tolerance < 0.0
             ? null
             : tolerance,
+        HeightFieldOnLine = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_ON_LINE", 0.0) != 0.0,
+        HeightFieldLaunchDeg = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH", 0.0),
+        HeightFieldLaunchReachMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH_REACH", 0.0),
+        HeightFieldWallMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_WALL", 0.0),
     };
 }

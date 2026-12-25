@@ -1267,6 +1267,10 @@ public sealed class PartingMeshFeature
         MaxSlopeDeg = parameters.HeightFieldMaxSlopeDeg,
         HoldLine = parameters.HeightFieldHoldLine,
         LineToleranceMm = parameters.HeightFieldLineToleranceMm,
+        OnLine = parameters.HeightFieldOnLine,
+        LaunchDeg = parameters.HeightFieldLaunchDeg,
+        LaunchReachMm = parameters.HeightFieldLaunchReachMm,
+        WallMm = parameters.HeightFieldWallMm,
     };
 
     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
@@ -2326,6 +2330,46 @@ public sealed record PartingMeshParameters
     /// </para>
     /// </summary>
     public double? HeightFieldLineToleranceMm { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="PartingMeshSweep.HeightField"/> makes the parting line part of its surface:
+    /// the line's points vertices of the surface's mesh and its segments edges, at the heights they
+    /// were traced at.
+    ///
+    /// <para>
+    /// Off is the default and the surface a recipe from before this replays: a plain grid whose nodes
+    /// beside the line lie within the heights the line has near them, which meets the body beside the
+    /// line in steps a cell long. On, the edge of the mating face at the cavity is the line itself,
+    /// wherever the line has one height over a point. Where two stretches of it pass over one another
+    /// the surface cannot carry both and they are left to the grid as before.
+    /// </para>
+    /// </summary>
+    public bool HeightFieldOnLine { get; init; }
+
+    /// <summary>
+    /// How steeply, in degrees from level, the surface may leave the line so as to leave the body
+    /// square to its skin. Zero, the default, leaves level. Only read with
+    /// <see cref="HeightFieldOnLine"/>.
+    ///
+    /// <para>
+    /// Where the body's wall leans at the line, a face that leaves level gives one half a knife edge
+    /// against the cavity, and under an overhang it leaves a film of mould along the skin. Tilting the
+    /// face toward the skin's normal squares both edges, at the cost of a face that is not level beside
+    /// the line.
+    /// </para>
+    /// </summary>
+    public double HeightFieldLaunchDeg { get; init; }
+
+    /// <summary>How far from the line, in mm, the tilt of <see cref="HeightFieldLaunchDeg"/> is eased out. Zero, the default, asks for none past the facets that touch the line.</summary>
+    public double HeightFieldLaunchReachMm { get; init; }
+
+    /// <summary>
+    /// The least mould, in mm, the height-field surface keeps between itself and the mould's own top
+    /// and bottom wherever the mould is thick enough to keep it on both sides; where it is not, the
+    /// surface takes the middle. Zero, the default, keeps none: the surface may come out through the
+    /// mould's top or bottom at any angle, and the half on that side tapers to nothing along that edge.
+    /// </summary>
+    public double HeightFieldWallMm { get; init; }
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;
