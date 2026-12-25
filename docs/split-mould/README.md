@@ -48,12 +48,15 @@ Keep them general-purpose, tested in its own suite, on a branch of its own.
 
 ## How an attempt is recorded
 
-Each track works in its own pair of worktrees (Fabolus, and GeometryEngine at the pin in
-`build/geometryengine.sha`), on its own branch, and never pushes.
+Each track works in a private clone of Fabolus (not a worktree of the repository: a session that runs
+in its own worktree is not allowed to write in another one) and in its own GeometryEngine worktree at
+the pin in `build/geometryengine.sha`. Nothing is pushed to GitHub. After each commit a track makes
+its work durable with a local ref update into this repository, on `track/split-mould-<a|b|c>`.
 
 ```bash
-# from the root of the track's Fabolus worktree, in Git Bash
+# from the root of the track's Fabolus clone, in Git Bash
 GE_ROOT=<the track's GeometryEngine worktree> docs/split-mould/tools/record-attempt.sh <track>-<NN>-<slug>
+git push localrepo HEAD:refs/heads/track/split-mould-<track>   # this disk only
 ```
 
 - A recorded attempt is a **full run**: all eight bodies. `--bodies larynx` and `--sweep <sweep>` are
