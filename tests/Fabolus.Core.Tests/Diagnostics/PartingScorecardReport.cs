@@ -15,7 +15,7 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// three sweeps at once, which nobody can hold in their head from two sets of log lines.
 /// </para>
 /// </summary>
-internal static class PartingScorecardReport
+internal static partial class PartingScorecardReport
 {
     private static readonly string[] Sweeps = ["MouldLoft", "SurfaceSweep", "SkinBisector", "SkinBisectorSolid", "HeightField"];
 
@@ -96,6 +96,7 @@ internal static class PartingScorecardReport
         md.AppendLine("# Parting split scorecard").AppendLine();
         md.AppendLine("Every body in tests/files/3mf against each sweep the view offers, under the view's own recipe.");
         md.AppendLine("Slopes and dihedrals are over the mating face: the flange outside the body and inside the mould.");
+        AppendMoulds(md, cards);
 
         md.AppendLine().AppendLine("## Parting line").AppendLine();
         Row(md, "body", "loops / wall rims", "points", "turn max / RMS °", "steer max / RMS °", "height range mm",
@@ -183,6 +184,8 @@ internal static class PartingScorecardReport
                 verdict.Word, Applied(result));
         });
 
+        AppendQualityVerdict(md, cards);
+
         md.AppendLine().AppendLine("## Height field: where the body is really parted").AppendLine();
         md.AppendLine("Every other sweep's flange starts at the traced line, so it parts the body on it. A height field parts the body");
         md.AppendLine("where its surface meets the skin, which is the traced line only where the surface was held to it. The rim wall");
@@ -249,6 +252,8 @@ internal static class PartingScorecardReport
             md.AppendLine($"- **{body} / {Short(sweep)}** - {verdict.Word}: {verdict.Reasons}. Apply: {Applied(result)}. " +
                           $"Best other direction leaves {F1(result["bestPull"], "againstMm2")} mm² facing away, {F1(result["bestPull"], "tiltFromAxisDeg")}° off the axis.");
         });
+
+        AppendQuality(md, cards);
 
         md.AppendLine().AppendLine("## Timing, ms").AppendLine();
         Row(md, ["body", "trace", .. Sweeps.Select(sweep => $"{Short(sweep)} surface / cut and gates")]);
@@ -331,6 +336,7 @@ internal static class PartingScorecardReport
         }
 
         md.AppendLine().AppendLine($"{better} cell(s) better, {worse} worse.");
+        AppendQualityComparison(md, before, after);
         return md.ToString();
     }
 

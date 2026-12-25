@@ -154,6 +154,14 @@ internal sealed record RenderOptions
 
     public double OccludedAlpha { get; init; } = 0.30;
 
+    /// <summary>
+    /// Where the key light stands, in the camera's own frame: X to the right, Y up, Z toward the
+    /// viewer. Left unset, the light sits just off the camera, which shows shape and hides relief; a
+    /// light well off to one side rakes across a face that is square to the camera and picks out every
+    /// ripple and step on it, which is what a mating face has to be looked at under.
+    /// </summary>
+    public Vector3? KeyInCamera { get; init; }
+
     public static RenderOptions Default { get; } = new();
 }
 
@@ -180,7 +188,9 @@ internal static class MeshRasterizer
 
         // An off-axis key. A pure headlight flattens a bolus into a featureless blob; the rim term is
         // what keeps the silhouette legible against a dark background.
-        var key = (-camera.Forward + (0.35 * camera.Right) + (0.45 * camera.Up)).Normalize();
+        var key = options.KeyInCamera is { } placed && placed.LengthSquared > 1e-12
+            ? ((camera.Right * placed.X) + (camera.Up * placed.Y) - (camera.Forward * placed.Z)).Normalize()
+            : (-camera.Forward + (0.35 * camera.Right) + (0.45 * camera.Up)).Normalize();
 
         for (int face = 0; face < faceCount; face++)
         {

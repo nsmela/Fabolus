@@ -72,6 +72,11 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
         Source = LineSource,
         PullDirection = Direction.Normalize(),
         NeutralBand = NeutralBand,
+
+        // New work gets the traced line made fair: on the body, in the middle half of the rim wall,
+        // and without the wobble a trace on a coarse mesh leaves in it. Set here and not as the
+        // record's default, so a split saved before this replays the line it was saved with.
+        Fairing = PartingLineFairingOptions.Default,
     };
 
     /// <summary>The line as edited, or null while it is still the one that was computed.</summary>
