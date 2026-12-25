@@ -255,8 +255,18 @@ public static class PartingAxisFit
 
         if (options.Objective == PartingAxisObjective.Loft)
         {
-            double backward = candidates.Min(c => c.BackwardDeg);
-            candidates = candidates.Where(c => c.BackwardDeg <= backward + options.BackwardToleranceDeg).ToList();
+            // None and a little are not the same thing to a loft: one step backwards is one fold. So
+            // where some direction sees the footprint without any, only such directions stay, and
+            // the tolerance is for telling apart directions that all have some.
+            if (candidates.Any(c => c.BackSteps == 0))
+            {
+                candidates = candidates.Where(c => c.BackSteps == 0).ToList();
+            }
+            else
+            {
+                double backward = candidates.Min(c => c.BackwardDeg);
+                candidates = candidates.Where(c => c.BackwardDeg <= backward + options.BackwardToleranceDeg).ToList();
+            }
         }
 
         double steep = candidates.Min(c => c.SteepLengthMm);

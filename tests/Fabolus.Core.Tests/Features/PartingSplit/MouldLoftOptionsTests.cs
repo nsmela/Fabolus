@@ -79,6 +79,42 @@ public class MouldLoftOptionsTests
     }
 
     [Fact]
+    public void Loft_SealedAndThickenedFacingItsFolds_GivesTheSmallLarynxACutterThatPassesBothGates()
+    {
+        // The body the loft was refused on twice over: two points of its ring out of the far side of a
+        // wall a millimetre thick, and a cutter crossing itself 71 times along one fold.
+        var mould = Mould("3mf/larynx_small.3mf");
+        var feature = new PartingMeshFeature(_engine);
+        var body = feature.GetBodyMesh(mould).Value;
+        var line = feature.GeneratePartingLineFromBody(
+            body, new PartingLineParameters { Source = PartingLineSource.ExtrusionBorder, PullDirection = Vector3.UnitY }).Value;
+
+        (int Breached, int Crossings) Through(PartingMeshParameters parameters)
+        {
+            var recipe = PartingMeshFeature.ResolveAxis(line, parameters).Value;
+            var contour = feature.GenerateOuterContour(mould, recipe).Value;
+            var surface = feature.GenerateFlangeSurface(line, contour, recipe, body).Value;
+            int breached = feature.InspectFlangeSeal(surface, body, line, recipe).Value.Count(p => !p.IsSealed);
+            var cutter = feature.ExtrudeFlange(surface, recipe).Value;
+            return (breached, _engine.Evaluators.CountSelfIntersections(cutter).Value);
+        }
+
+        var asItWas = Through(Recipe with { AxisSource = PartingMeshAxisSource.LineFootprint });
+        asItWas.Breached.Should().BeGreaterThan(0);
+        asItWas.Crossings.Should().BeGreaterThan(0);
+
+        var now = Through(Recipe with
+        {
+            AxisSource = PartingMeshAxisSource.LineFootprint,
+            Thickening = PartingMeshThickening.ExtrudeFacingFolds,
+            Loft = new PartingLoftOptions { SealBleedRing = true, Centre = PartingLoftCentre.LeastDoublingBack },
+        });
+
+        now.Breached.Should().Be(0);
+        now.Crossings.Should().Be(0);
+    }
+
+    [Fact]
     public void Centre_OfAFootprintSeenWholeFromSomewhereElse_IsMovedThere()
     {
         // A dart: a kite with its bottom corner pushed in. From the top of it every edge runs the same

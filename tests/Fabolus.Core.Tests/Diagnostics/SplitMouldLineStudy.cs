@@ -83,6 +83,40 @@ public class SplitMouldLineStudy
     }
 
     /// <summary>
+    /// The axis each objective chooses for a body's line, beside the line's fitted normal: what a loft
+    /// is given and what a height field would be, and how far apart the two are.
+    /// </summary>
+    [DiagnosticTheory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void AxisByObjective(string file)
+    {
+        var mould = SavedMoulds.Mould(SavedMoulds.Open(_engine, Asset(file)).Value).Value;
+        var body = _sut.GetBodyMesh(mould).Value;
+        var line = _sut.GeneratePartingLineFromBody(body, LineRecipe).Value;
+
+        string Row(string name, PartingAxisScore s) =>
+            $"{file,-24} {name,-12}: tilt {s.TiltDeg,5:F1} deg, crossings {s.FootprintCrossings} + overlaps {s.FootprintOverlaps}, " +
+            $"back-steps {s.BackSteps,3} ({s.BackwardDeg:F2} deg), past 45 deg {s.SteepLengthMm,6:F1} mm, steepest {s.SteepestClimbDeg:F0} deg, " +
+            $"height range {s.HeightRangeMm:F1} mm";
+
+        var forLoft = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { Objective = PartingAxisObjective.Loft });
+        var forField = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { Objective = PartingAxisObjective.HeightField });
+
+        _out.WriteLine(Row("fitted", PartingAxisFit.Score(line, PartingAxisFit.FittedNormal(line.Loops[0]))));
+        _out.WriteLine(Row("Loft", forLoft));
+        _out.WriteLine(Row("HeightField", forField));
+        double apart = Math.Acos(Math.Clamp(forLoft.Axis.Dot(forField.Axis), -1.0, 1.0)) * 180.0 / Math.PI;
+        _out.WriteLine($"{file,-24} the two axes are {apart:F1} deg apart");
+    }
+
+    /// <summary>
     /// Every stretch of the line that climbs past the print limit against the chosen axis, and what it
     /// would take to bring it under: a stretch that gains <c>h</c> mm of height needs <c>h</c> mm of
     /// travel across the axis to do it at 45 degrees, and has only what it covers now. Moving the line

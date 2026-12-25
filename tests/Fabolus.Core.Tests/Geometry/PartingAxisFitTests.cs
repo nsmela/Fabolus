@@ -41,6 +41,63 @@ public class PartingAxisFitTests
     }
 
     [Fact]
+    public void Choose_GivenOneShortSteepStep_StaysOnTheFittedNormal()
+    {
+        // A flat ring with a step of a millimetre and a half in it, steeper than the limit and shorter
+        // than the length that is worth moving the axis for.
+        var line = new PartingLine([Ring(d => (30.0, d is >= 100 and <= 160 ? 1.5 * (160 - d) / 60.0 : 0.0))]);
+        var fitted = PartingAxisFit.Score(line, PartingAxisFit.FittedNormal(line.Loops[0]));
+        fitted.SteepestClimbDeg.Should().BeGreaterThan(45.0, "the step is built steeper than the limit");
+
+        var chosen = PartingAxisFit.Choose(line);
+
+        chosen.TiltDeg.Should().BeLessThan(1e-3,
+            "the steepest single climb is reported, not chosen on: leaving the fitted normal for it costs slope everywhere else");
+    }
+
+    [Fact]
+    public void Choose_ForALoft_LeavesTheFittedNormalToStopTheFootprintRunningBackwards()
+    {
+        var line = new PartingLine([SteppingBack()]);
+        var fitted = PartingAxisFit.Score(line, PartingAxisFit.FittedNormal(line.Loops[0]));
+        fitted.FootprintCrossings.Should().Be(0, "the loop is built to run backwards without crossing itself");
+        fitted.BackSteps.Should().BeGreaterThan(0);
+
+        var chosen = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { Objective = PartingAxisObjective.Loft });
+
+        chosen.BackSteps.Should().Be(0, "a loft folds at every step backwards, so where a direction has none, none is what it gets");
+        chosen.TiltDeg.Should().BeGreaterThan(0.0);
+    }
+
+    [Fact]
+    public void Choose_ForAHeightField_DoesNotMoveForAFootprintThatOnlyRunsBackwards()
+    {
+        var line = new PartingLine([SteppingBack()]);
+
+        var chosen = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { Objective = PartingAxisObjective.HeightField });
+
+        chosen.TiltDeg.Should().BeLessThan(1e-3, "a height field has no centre for the footprint to run backwards about");
+    }
+
+    [Fact]
+    public void Choose_GivenOneLoopLyingOverAnother_FindsTheDirectionTheyLieApartFrom()
+    {
+        // A ring, and a small one 10 mm above it whose footprint straddles the big one's.
+        var big = Ring(_ => (30.0, 0.0));
+        var small = Ring(_ => (5.0, 10.0)).Select(p => p + new Vector3(34.0, 0.0, 0.0)).ToList();
+        var line = new PartingLine([big, small]);
+        PartingAxisFit.Score(line, Vector3.UnitY).FootprintOverlaps.Should().BeGreaterThan(0);
+
+        foreach (var objective in new[] { PartingAxisObjective.Loft, PartingAxisObjective.HeightField })
+        {
+            var chosen = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { Objective = objective });
+
+            chosen.FootprintOverlaps.Should().Be(0, $"two loops over one place is two heights over one place ({objective})");
+            chosen.TiltDeg.Should().BeGreaterThan(0.0).And.BeLessThanOrEqualTo(PartingAxisOptions.Default.MaxTiltDeg + 1e-6);
+        }
+    }
+
+    [Fact]
     public void Choose_HeldToTheFittedNormal_ReportsTheLineAsItIs()
     {
         var line = new PartingLine([Overhanging()]);
@@ -93,6 +150,26 @@ public class PartingAxisFitTests
     {
         double bearing = degrees * Math.PI / 180.0;
         return new Vector3(radius * Math.Cos(bearing), height, radius * Math.Sin(bearing));
+    }
+
+    /// <summary>
+    /// A ring that climbs 10 mm in one step inward and three degrees back round, then carries on at
+    /// the smaller radius and comes back out and down over the next quarter turn. Seen from above it
+    /// runs backwards for that one step and crosses nothing.
+    /// </summary>
+    private static List<Vector3> SteppingBack()
+    {
+        var loop = new List<Vector3>();
+        for (int degrees = 0; degrees <= 200; degrees += 2) loop.Add(Point(degrees, 30.0, 0.0));
+
+        for (int degrees = 197; degrees <= 299; degrees += 2)
+        {
+            double t = (degrees - 197) / 102.0;
+            loop.Add(Point(degrees, 27.0 + (3.0 * t), 10.0 * (1.0 - t)));
+        }
+
+        for (int degrees = 302; degrees < 360; degrees += 2) loop.Add(Point(degrees, 30.0, 0.0));
+        return loop;
     }
 
     /// <summary>
