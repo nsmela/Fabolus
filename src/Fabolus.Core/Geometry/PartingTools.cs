@@ -1300,6 +1300,84 @@ public sealed class PartingTools : IPartingTools
         return ExtrudeByNormals(surface, depth);
     }
 
+    public Result<IMesh> ExtrudeFlangeFacingFolds(IMesh surface, double depth)
+    {
+        if (depth <= 0.0 || double.IsNaN(depth) || double.IsInfinity(depth))
+            return new Error("Geometry.InvalidDepth", "Extrusion depth must be a positive finite number.");
+
+        return ExtrudeByNormals(surface, depth, faceFolds: true);
+    }
+
+    /// <summary>
+    /// How far a vertex's area-weighted normal may lean from a face round it before the vertex is
+    /// moved along the direction that faces all of them instead. A right angle is where the moved
+    /// vertex passes through the face; this leaves a margin short of that, and leaves every vertex of
+    /// an ordinary surface exactly where it was.
+    /// </summary>
+    private const double FoldFacingLimitDeg = 60.0;
+
+    /// <summary>
+    /// The direction whose least agreement with a set of unit face normals is greatest - the middle of
+    /// the smallest cap on the sphere that holds them all - and that least agreement, as a cosine.
+    ///
+    /// <para>
+    /// A sheet's vertex is moved along one direction for all the faces round it, so that direction has
+    /// to lie on the outer side of every one of them or the moved vertex is through a face it belongs
+    /// to. An average weighted by area does not promise that: where a narrow strip folds back against
+    /// a wide one the wide faces carry the sum, it leans past the narrow ones, and the copy of the fold
+    /// comes out on the far side of them. Two or three of the normals fix the smallest cap, so every
+    /// pair and every three is tried and the best kept. Zero normals - faces with no area - are
+    /// skipped. Comes back with a cosine at or below zero when no direction faces them all.
+    /// </para>
+    /// </summary>
+    internal static (Vector3 Direction, double Agreement) FacingDirection(ReadOnlySpan<Vector3> faces)
+    {
+        var best = Vector3.Zero;
+        double agreement = double.MinValue;
+
+        for (int i = 0; i < faces.Length; i++)
+        {
+            if (faces[i] == Vector3.Zero) continue;
+            Consider(faces[i], faces, ref best, ref agreement);
+
+            for (int j = i + 1; j < faces.Length; j++)
+            {
+                if (faces[j] == Vector3.Zero) continue;
+                Consider(faces[i] + faces[j], faces, ref best, ref agreement);
+
+                for (int k = j + 1; k < faces.Length; k++)
+                {
+                    if (faces[k] == Vector3.Zero) continue;
+
+                    // The direction the three lean from equally, on their side of the sphere.
+                    var equal = (faces[i] - faces[j]).Cross(faces[i] - faces[k]);
+                    Consider(equal.Dot(faces[i]) >= 0.0 ? equal : -equal, faces, ref best, ref agreement);
+                }
+            }
+        }
+
+        return (best, agreement);
+
+        static void Consider(Vector3 candidate, ReadOnlySpan<Vector3> faces, ref Vector3 best, ref double agreement)
+        {
+            if (candidate.LengthSquared < 1e-18) return;
+
+            var unit = candidate.Normalize();
+            double least = LeastAgreement(faces, unit);
+            if (least > agreement) { agreement = least; best = unit; }
+        }
+    }
+
+    /// <summary>The smallest cosine between a direction and any of a set of unit face normals.</summary>
+    private static double LeastAgreement(ReadOnlySpan<Vector3> faces, Vector3 direction)
+    {
+        double least = double.MaxValue;
+        foreach (var face in faces)
+            if (face != Vector3.Zero) least = Math.Min(least, face.Dot(direction));
+
+        return least;
+    }
+
     /// <summary>
     /// Most voxels an offset may use. Bounds what is otherwise cubic in the flange's extent over the
     /// cell size, which on a large body with a thin cutter runs to hundreds of millions.
@@ -1553,7 +1631,7 @@ public sealed class PartingTools : IPartingTools
     /// extrudes to a clean solid while a swept one, which genuinely overhangs, does not.
     /// </para>
     /// </summary>
-    private Result<IMesh> ExtrudeByNormals(IMesh surface, double depth)
+    private Result<IMesh> ExtrudeByNormals(IMesh surface, double depth, bool faceFolds = false)
     {
         if (surface is null)
             return MeshErrors.NullSource;
@@ -1582,6 +1660,43 @@ public sealed class PartingTools : IPartingTools
         {
             if (normals[i] != Vector3.Zero)
                 normals[i] = normals[i].Normalize();
+        }
+
+        if (faceFolds)
+        {
+            // The unit normals of the faces round each vertex, laid end to end: those round vertex i
+            // are around[first[i] .. first[i + 1]).
+            var first = new int[n + 1];
+            for (int t = 0; t + 2 < srcTris.Length; t += 3)
+                for (int k = 0; k < 3; k++) first[srcTris[t + k] + 1]++;
+            for (int i = 0; i < n; i++) first[i + 1] += first[i];
+
+            var around = new Vector3[first[n]];
+            var filled = new int[n];
+            for (int t = 0; t + 2 < srcTris.Length; t += 3)
+            {
+                var v0 = srcVerts[srcTris[t]];
+                var normal = (srcVerts[srcTris[t + 1]] - v0).Cross(srcVerts[srcTris[t + 2]] - v0);
+                var unit = normal.LengthSquared > 1e-24 ? normal.Normalize() : Vector3.Zero;
+                for (int k = 0; k < 3; k++)
+                {
+                    int vertex = srcTris[t + k];
+                    around[first[vertex] + filled[vertex]++] = unit;
+                }
+            }
+
+            // Only where the average leans too far from one of its own faces - a fold. Everywhere
+            // else the vertex moves exactly as it always has.
+            double limit = Math.Cos(FoldFacingLimitDeg * Math.PI / 180.0);
+            for (int i = 0; i < n; i++)
+            {
+                var faces = around.AsSpan(first[i], first[i + 1] - first[i]);
+                double least = LeastAgreement(faces, normals[i]);
+                if (least >= limit) continue;
+
+                var (direction, agreement) = FacingDirection(faces);
+                if (agreement > 0.0 && agreement > least) normals[i] = direction;
+            }
         }
 
         // Two vertex copies: the top sheet occupies [0, n), the bottom sheet [n, 2n).
@@ -1891,13 +2006,15 @@ public sealed class PartingTools : IPartingTools
         double innerBleedMm = BleedMm,
         double outerMarginMm = 10.0,
         int rings = 16,
-        int heightSmoothing = 6)
+        int heightSmoothing = 6,
+        PartingLoftOptions? options = null)
     {
         if (partingLine is null || partingLine.Count < 8) return MeshErrors.InvalidPolygon;
         if (planeNormal == Vector3.Zero) return MeshErrors.InvalidPullDirection;
         if (body is null || body.IsEmpty) return MeshErrors.InvalidMesh;
         if (mould is null || mould.IsEmpty) return MeshErrors.InvalidMesh;
         if (rings < 2) rings = 2;
+        options ??= PartingLoftOptions.Default;
 
         var axis = planeNormal.Normalize();
         int n = partingLine.Count;
@@ -1914,11 +2031,47 @@ public sealed class PartingTools : IPartingTools
             var outward = Perpendicular(surfaceNormals[i], tangent, axis).Normalize();
             bleed[i] = partingLine[i] - (outward * innerBleedMm);
         }
-        RepairFolds(bleed);
+
+        if (options.SealBleedRing)
+        {
+            // Where the body is thinner than the bleed is deep, the point above is out of its far
+            // side. Each is checked, and one that is not inside is put at the deepest place along its
+            // own line - again after the fold repair, which moves a point onto the middle of its
+            // neighbours and so can move it out.
+            var index = _engine.Spatial.IndexFor(body);
+            if (index.IsFailure) return index.Error;
+
+            for (int i = 0; i < n; i++)
+                bleed[i] = SealedBleedPoint(
+                    index.Value, partingLine[i], bleed[i], partingLine[(i + 1) % n] - partingLine[(i - 1 + n) % n]);
+
+            var placed = (Vector3[])bleed.Clone();
+            if (RepairFolds(bleed) > 0)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (bleed[i] == placed[i]) continue;
+
+                    bleed[i] = DeepestTowards(index.Value, partingLine[i], bleed[i]);
+                    if (index.Value.SignedDistance(bleed[i]) >= 0.0) bleed[i] = placed[i];
+                }
+            }
+        }
+        else
+        {
+            RepairFolds(bleed);
+        }
 
         var centre = Vector2.Zero;
         for (int i = 0; i < n; i++) centre += LoftFlat(partingLine[i], u, v);
         centre /= n;
+
+        if (options.Centre == PartingLoftCentre.LeastDoublingBack)
+        {
+            var flat = new Vector2[n];
+            for (int i = 0; i < n; i++) flat[i] = LoftFlat(partingLine[i], u, v);
+            centre = LoftCentreOfLeastDoublingBack(flat, centre);
+        }
 
         // Bearings taken as a cumulative angle that is never allowed to go backwards. Read raw, a
         // parting line that doubles back hands several of its points the same stretch of outline, and
@@ -2004,6 +2157,172 @@ public sealed class PartingTools : IPartingTools
         }
 
         return StitchRings(stack, body.Metadata);
+    }
+
+    /// <summary>
+    /// <paramref name="target"/> if it is inside the body by the seal margin, and otherwise the point
+    /// between <paramref name="from"/> and it that is deepest inside. Deepest rather than first inside,
+    /// so a thin wall is entered and not crossed and come out of on the far side - the rule a hole
+    /// patch's edge follows in <see cref="BleedIntoBody"/>.
+    /// </summary>
+    private static Vector3 DeepestTowards(
+        global::GeometryEngine.Core.Geometry.ISpatialIndex body, Vector3 from, Vector3 target)
+    {
+        if (body.SignedDistance(target) < -HoleSealMarginMm) return target;
+
+        var reach = target - from;
+        double length = reach.Length;
+        if (length < 1e-9) return target;
+
+        return DeepestAlong(body, from, reach / length, length, target).Point;
+    }
+
+    /// <summary>
+    /// The deepest point inside the body along one line from <paramref name="from"/>, no further than
+    /// <paramref name="length"/>, starting from <paramref name="fallback"/> as the one to beat.
+    /// </summary>
+    private static (Vector3 Point, double Depth) DeepestAlong(
+        global::GeometryEngine.Core.Geometry.ISpatialIndex body, Vector3 from, Vector3 inward, double length,
+        Vector3 fallback)
+    {
+        var best = fallback;
+        double deepest = body.SignedDistance(fallback);
+        for (double t = HoleSealStepMm; t <= length + 1e-9; t += HoleSealStepMm)
+        {
+            var candidate = from + (inward * t);
+            double depth = body.SignedDistance(candidate);
+            if (depth < deepest) { deepest = depth; best = candidate; }
+        }
+
+        return (best, deepest);
+    }
+
+    /// <summary>How far round the line a bleed point's direction is turned, a step at a time, looking for the body.</summary>
+    private static readonly double[] SealFanDeg = [20.0, -20.0, 40.0, -40.0, 60.0, -60.0];
+
+    /// <summary>
+    /// Where a point of the loft's bleed ring goes when the ring is sealed: <paramref name="target"/>
+    /// if that is inside the body by the seal margin; otherwise the deepest point along the same line;
+    /// and where even that only grazes the body, the deepest along the first line turned round the
+    /// loop's tangent that goes properly in.
+    ///
+    /// <para>
+    /// The last step is for a thin lip. The bleed leaves along the body's smoothed normal, and on a lip
+    /// a millimetre thick that normal can lie nearly along the lip's face: the line runs 0.75 mm
+    /// through the body and is never more than 0.02 mm inside it. Twenty degrees round, the same reach
+    /// is 0.6 mm deep.
+    /// </para>
+    /// </summary>
+    private static Vector3 SealedBleedPoint(
+        global::GeometryEngine.Core.Geometry.ISpatialIndex body, Vector3 from, Vector3 target, Vector3 tangent)
+    {
+        if (body.SignedDistance(target) < -HoleSealMarginMm) return target;
+
+        var reach = target - from;
+        double length = reach.Length;
+        if (length < 1e-9) return target;
+
+        var inward = reach / length;
+        var (best, deepest) = DeepestAlong(body, from, inward, length, target);
+        if (deepest < -2.0 * HoleSealMarginMm || tangent.LengthSquared < 1e-12) return best;
+
+        var across = tangent.Normalize().Cross(inward);
+        foreach (double degrees in SealFanDeg)
+        {
+            double angle = degrees * Math.PI / 180.0;
+            var turned = (inward * Math.Cos(angle)) + (across * Math.Sin(angle));
+            var (point, depth) = DeepestAlong(body, from, turned, length, best);
+            if (depth < deepest) { deepest = depth; best = point; }
+            if (deepest < -2.0 * HoleSealMarginMm) break;
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// How much bearing a footprint gives back, in radians, watched from <paramref name="centre"/>:
+    /// the sum of every step that runs against the way the loop winds. Infinite from a point the loop
+    /// does not go round.
+    /// </summary>
+    internal static double LoftDoublingBack(Vector2[] flat, Vector2 centre)
+    {
+        int n = flat.Length;
+        double turning = 0.0, forward = 0.0, backward = 0.0;
+        double previous = Math.Atan2(flat[n - 1].Y - centre.Y, flat[n - 1].X - centre.X);
+
+        for (int i = 0; i < n; i++)
+        {
+            double here = Math.Atan2(flat[i].Y - centre.Y, flat[i].X - centre.X);
+            double step = LoftWrap(here - previous);
+            turning += step;
+            if (step > 0.0) forward += step; else backward -= step;
+            previous = here;
+        }
+
+        if (Math.Abs(turning) < Math.PI) return double.PositiveInfinity;
+        return turning > 0.0 ? backward : forward;
+    }
+
+    /// <summary>
+    /// The centre a footprint doubles back least about: the mean of its points if it does not double
+    /// back about that at all, otherwise the middle of the region it is seen whole from if there is
+    /// one, and otherwise the best point a search over its extent finds.
+    /// </summary>
+    internal static Vector2 LoftCentreOfLeastDoublingBack(Vector2[] flat, Vector2 mean)
+    {
+        double least = LoftDoublingBack(flat, mean);
+        if (least <= 0.0) return mean;
+
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var p in flat)
+        {
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+        }
+
+        const int Cells = 48;
+        var best = mean;
+
+        // Coarse over the whole extent, then twice more over the cells round the best found: the
+        // region a footprint is seen whole from can be smaller than one cell of the first pass.
+        for (int round = 0; round < 3; round++)
+        {
+            double stepX = (maxX - minX) / Cells, stepY = (maxY - minY) / Cells;
+            var whole = Vector2.Zero;
+            var firstWhole = Vector2.Zero;
+            int wholeCount = 0;
+
+            for (int ix = 0; ix <= Cells; ix++)
+            {
+                for (int iy = 0; iy <= Cells; iy++)
+                {
+                    var candidate = new Vector2(minX + (ix * stepX), minY + (iy * stepY));
+                    double back = LoftDoublingBack(flat, candidate);
+
+                    if (back <= 0.0)
+                    {
+                        if (wholeCount == 0) firstWhole = candidate;
+                        whole += candidate;
+                        wholeCount++;
+                    }
+
+                    if (back < least) { least = back; best = candidate; }
+                }
+            }
+
+            // The points a footprint is seen whole from form a convex region, so their middle is one
+            // of them - and is as far from its edge, where some step is seen end-on, as a point gets.
+            if (wholeCount > 0)
+            {
+                var middle = whole / wholeCount;
+                return LoftDoublingBack(flat, middle) <= 0.0 ? middle : firstWhole;
+            }
+
+            minX = best.X - stepX; maxX = best.X + stepX;
+            minY = best.Y - stepY; maxY = best.Y + stepY;
+        }
+
+        return best;
     }
 
     private static (Vector3 U, Vector3 V) LoftFrame(Vector3 axis)

@@ -1,0 +1,139 @@
+diff --git a/src/Fabolus.Core/Geometry/HeightFieldParting.cs b/src/Fabolus.Core/Geometry/HeightFieldParting.cs
+index 14c54ea..b9a908b 100644
+--- a/src/Fabolus.Core/Geometry/HeightFieldParting.cs
++++ b/src/Fabolus.Core/Geometry/HeightFieldParting.cs
+@@ -70,9 +70,20 @@ public sealed class HeightFieldGrid
+     public Vector3 World(double u, double v, double height) => (U * u) + (V * v) + (Axis * height);
+ 
+     /// <summary>
+-    /// The surface's height over a point of the plane, on the triangles it is meshed with: each cell is
+-    /// split along the diagonal from its (i, j) corner to its (i+1, j+1) corner.
++    /// Which way cell (i, j) is split into its two triangles: true for the diagonal from its (i, j)
++    /// corner to its (i+1, j+1) corner, false for the other one. It is whichever diagonal climbs less,
++    /// which of the two ways to fold four corners that are not in one plane is the pair of faces that
++    /// is less steep.
+     /// </summary>
++    public bool SplitsForward(int i, int j) => SplitsForward(Heights, Nu, i, j);
++
++    internal static bool SplitsForward(double[] heights, int nu, int i, int j)
++    {
++        int n = (j * nu) + i;
++        return Math.Abs(heights[n] - heights[n + nu + 1]) <= Math.Abs(heights[n + 1] - heights[n + nu]);
++    }
++
++    /// <summary>The surface's height over a point of the plane, on the triangles it is meshed with.</summary>
+     public double HeightAt(double u, double v)
+     {
+         double fi = (u - U0) / Cell, fj = (v - V0) / Cell;
+@@ -82,9 +93,14 @@ public sealed class HeightFieldGrid
+ 
+         double a = Heights[(j * Nu) + i], b = Heights[(j * Nu) + i + 1];
+         double c = Heights[((j + 1) * Nu) + i + 1], d = Heights[((j + 1) * Nu) + i];
+-        return s >= t
+-            ? a + (s * (b - a)) + (t * (c - b))
+-            : a + (s * (c - d)) + (t * (d - a));
++        if (SplitsForward(i, j))
++            return s >= t
++                ? a + (s * (b - a)) + (t * (c - b))
++                : a + (s * (c - d)) + (t * (d - a));
++
++        return s + t <= 1.0
++            ? a + (s * (b - a)) + (t * (d - a))
++            : c + ((1.0 - s) * (d - c)) + ((1.0 - t) * (b - c));
+     }
+ }
+ 
+@@ -935,7 +951,9 @@ public static class HeightFieldParting
+ 
+     /// <summary>
+     /// The surface as a mesh: one vertex a node, row by row, and two triangles a cell facing along the
+-    /// axis. <see cref="Read"/> depends on that layout to recover the grid from the mesh.
++    /// axis, each cell split along whichever of its diagonals climbs less
++    /// (<see cref="HeightFieldGrid.SplitsForward(int, int)"/>). <see cref="Read"/> depends on the
++    /// vertices' layout to recover the grid from the mesh.
+     /// </summary>
+     public static Result<IMesh> Surface(IGeometryEngine engine, HeightFieldGrid grid)
+     {
+@@ -1092,16 +1110,21 @@ public static class HeightFieldParting
+             for (int j = 0; j < nv - 1; j++)
+                 for (int i = 0; i < nu - 1; i++)
+                 {
++                    // Split the way the surface itself is, not the way this sheet's own heights would
++                    // have it: a sheet moved along the axis has to stay a copy of the surface, and
++                    // rounding could otherwise fold a cell of it the other way.
+                     int a = first + (j * nu) + i, b = a + 1, c = a + nu + 1, d = a + nu;
++                    bool forward = grid.SplitsForward(i, j);
++                    int apex = forward ? c : d, base2 = forward ? a : b;
+                     if (facingUp)
+                     {
+-                        triangles.Add(a); triangles.Add(b); triangles.Add(c);
+-                        triangles.Add(a); triangles.Add(c); triangles.Add(d);
++                        triangles.Add(a); triangles.Add(b); triangles.Add(apex);
++                        triangles.Add(base2); triangles.Add(c); triangles.Add(d);
+                     }
+                     else
+                     {
+-                        triangles.Add(a); triangles.Add(c); triangles.Add(b);
+-                        triangles.Add(a); triangles.Add(d); triangles.Add(c);
++                        triangles.Add(a); triangles.Add(apex); triangles.Add(b);
++                        triangles.Add(base2); triangles.Add(d); triangles.Add(c);
+                     }
+                 }
+ 
+@@ -1168,6 +1191,7 @@ public static class HeightFieldParting
+                     double a = grid.Heights[(j * grid.Nu) + i], b = grid.Heights[(j * grid.Nu) + i + 1];
+                     double c = grid.Heights[((j + 1) * grid.Nu) + i + 1], d = grid.Heights[((j + 1) * grid.Nu) + i];
+ 
++                    bool forward = grid.SplitsForward(i, j);
+                     for (int half = 0; half < 2; half++)
+                     {
+                         for (int k = 0; k < 3; k++)
+@@ -1175,20 +1199,32 @@ public static class HeightFieldParting
+                             polygon[3 * k] = pu[k]; polygon[(3 * k) + 1] = pv[k]; polygon[(3 * k) + 2] = pz[k];
+                         }
+ 
+-                        // The facet's footprint: below the cell's diagonal, or above it.
++                        // The facet's footprint: one side of the cell's diagonal, or the other.
+                         int corners = 3;
+-                        if (half == 0)
++                        if (forward && half == 0)
+                         {
+                             corners = Clip(polygon, corners, scratch, 0.0, 1.0, -low);
+                             corners = Clip(scratch, corners, polygon, -1.0, 0.0, left + cell);
+                             corners = Clip(polygon, corners, scratch, 1.0, -1.0, low - left);
+                         }
+-                        else
++                        else if (forward)
+                         {
+                             corners = Clip(polygon, corners, scratch, 1.0, 0.0, -left);
+                             corners = Clip(scratch, corners, polygon, 0.0, -1.0, low + cell);
+                             corners = Clip(polygon, corners, scratch, -1.0, 1.0, left - low);
+                         }
++                        else if (half == 0)
++                        {
++                            corners = Clip(polygon, corners, scratch, 1.0, 0.0, -left);
++                            corners = Clip(scratch, corners, polygon, 0.0, 1.0, -low);
++                            corners = Clip(polygon, corners, scratch, -1.0, -1.0, left + low + cell);
++                        }
++                        else
++                        {
++                            corners = Clip(polygon, corners, scratch, -1.0, 0.0, left + cell);
++                            corners = Clip(scratch, corners, polygon, 0.0, -1.0, low + cell);
++                            corners = Clip(polygon, corners, scratch, 1.0, 1.0, -(left + low + cell));
++                        }
+ 
+                         if (corners == 0) continue;
+ 
+@@ -1217,9 +1253,9 @@ public static class HeightFieldParting
+                         double Gap(ReadOnlySpan<double> corner, int k)
+                         {
+                             double s = (corner[3 * k] - left) / cell, t = (corner[(3 * k) + 1] - low) / cell;
+-                            double height = half == 0
+-                                ? a + (s * (b - a)) + (t * (c - b))
+-                                : a + (s * (c - d)) + (t * (d - a));
++                            double height = forward
++                                ? half == 0 ? a + (s * (b - a)) + (t * (c - b)) : a + (s * (c - d)) + (t * (d - a))
++                                : half == 0 ? a + (s * (b - a)) + (t * (d - a)) : c + ((1.0 - s) * (d - c)) + ((1.0 - t) * (b - c));
+                             return corner[(3 * k) + 2] - height;
+                         }
+                     }

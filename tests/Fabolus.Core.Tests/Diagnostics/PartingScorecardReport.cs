@@ -17,13 +17,14 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// </summary>
 internal static class PartingScorecardReport
 {
-    private static readonly string[] Sweeps = ["MouldLoft", "SurfaceSweep", "SkinBisector"];
+    private static readonly string[] Sweeps = ["MouldLoft", "SurfaceSweep", "SkinBisector", "HeightField"];
 
     private static string Short(string sweep) => sweep switch
     {
         "MouldLoft" => "Loft",
         "SurfaceSweep" => "Sweep",
         "SkinBisector" => "Bisector",
+        "HeightField" => "Field",
         _ => sweep,
     };
 
@@ -97,8 +98,9 @@ internal static class PartingScorecardReport
 
         md.AppendLine().AppendLine("## Parting line").AppendLine();
         Row(md, "body", "loops / wall rims", "points", "turn max / RMS °", "steer max / RMS °", "height range mm",
-            "steepest climb °", "off-centre median / max", "% past 0.25", "crease-to-line ÷ wall", "back-steps", "footprint crossings");
-        Rule(md, 12);
+            "steepest climb °", "off-centre median / max", "% past 0.25", "crease-to-line ÷ wall", "back-steps", "footprint crossings",
+            "length past 45° mm", "axis off the fitted °", "along the fitted axis: back-steps / crossings / steepest ° / past 45° mm");
+        Rule(md, 15);
         foreach (var (body, card) in cards)
         {
             var line = card["line"];
@@ -116,7 +118,11 @@ internal static class PartingScorecardReport
                     $"{F1(loop, "turnMaxDeg")} / {F1(loop, "turnRmsDeg")}", $"{F1(loop, "steerMaxDeg")} / {F1(loop, "steerRmsDeg")}",
                     F1(loop, "heightRangeMm"), F0(loop, "steepestClimbDeg"),
                     $"{F2(loop, "offCentreMedian")} / {F2(loop, "offCentreMax")}", F1(loop, "pctBeyondQuarter"),
-                    F2(loop, "creaseToLineOverWall"), Text(loop, "backwardSteps"), Text(loop, "footprintCrossings"));
+                    F2(loop, "creaseToLineOverWall"), Text(loop, "backwardSteps"), Text(loop, "footprintCrossings"),
+                    F1(loop, "steepLengthMm"), i == 0 ? F1(line, "axisOffFittedDeg") : "",
+                    i == 0 && line?["alongFittedAxis"] is { } fitted
+                        ? $"{Text(fitted, "backwardSteps")} / {Text(fitted, "footprintCrossings")} / {F0(fitted, "steepestClimbDeg")} / {F1(fitted, "steepLengthMm")} (all loops)"
+                        : "");
             }
         }
 
@@ -175,6 +181,64 @@ internal static class PartingScorecardReport
                 result["pullApart"]?["worstMm3"] is null ? Text(result, "pullApart", "reason") : F1(result["pullApart"], "worstMm3"),
                 verdict.Word, Applied(result));
         });
+
+        md.AppendLine().AppendLine("## Height field: where the body is really parted").AppendLine();
+        md.AppendLine("Every other sweep's flange starts at the traced line, so it parts the body on it. A height field parts the body");
+        md.AppendLine("where its surface meets the skin, which is the traced line only where the surface was held to it. The rim wall");
+        md.AppendLine("is the strip between the rim's two creases, about a millimetre wide; the traced line's own figure beside it is");
+        md.AppendLine("what the test makes of a line known to be in the wall.").AppendLine();
+        Row(md, "body", "slope limit °", "held to the line (within mm)", "cell mm", "parted along mm (traced mm)", "off the traced line: mean / p90 / max mm",
+            "% of its length past 1 mm", "% past 3 mm", "% outside the rim wall (the traced line by the same test)");
+        Rule(md, 9);
+        foreach (var (body, card) in cards)
+        {
+            var field = card["sweeps"]?["HeightField"];
+            if (field?["realisedLine"] is not { } parted) continue;
+
+            Row(md, body, F0(field["recipe"], "maxSlopeDeg"), Flag(field["recipe"], "holdLine") == false ? "no" : field["recipe"]?["lineToleranceMm"] is null ? "yes (its range in a cell)" : $"yes ({F2(field["recipe"], "lineToleranceMm")})", F2(field["recipe"], "cellMm"),
+                $"{F0(parted, "lengthMm")} ({F0(parted, "tracedLengthMm")})",
+                $"{F2(parted, "meanOffMm")} / {F2(parted, "p90OffMm")} / {F1(parted, "maxOffMm")}",
+                F1(parted, "pctPast1Mm"), F1(parted, "pctPast3Mm"),
+                $"{F1(parted, "pctOutsideRimWall")} ({F1(parted, "pctOfTracedOutsideRimWall")})");
+        }
+
+        md.AppendLine().AppendLine("## Height field: the axis it is built on, and the line along it").AppendLine();
+        md.AppendLine("A height field through the line is at least as steep as the line climbs, and cannot follow two stretches of");
+        md.AppendLine("line that lie one over the other. Both are the line seen along the axis, so this is the floor under the sweep.").AppendLine();
+        Row(md, "body", "axis chosen for", "off the line's fitted normal °", "footprint crossings (one loop over another)",
+            "line past 45° mm", "steepest climb °", "height range mm", "least skin held wrong over this axis, % of body");
+        Rule(md, 8);
+        foreach (var (body, card) in cards)
+        {
+            if (card["sweeps"]?["HeightField"]?["axis"] is not { } along) continue;
+
+            Row(md, body, Text(along, "chosenFor"), F1(along, "offFittedDeg"),
+                $"{Text(along, "footprintCrossings")} ({Text(along, "footprintOverlaps")})",
+                F1(along, "steepLengthMm"), F1(along, "steepestClimbDeg"), F1(along, "heightRangeMm"),
+                F1(along["leastUndercut"], "pctOfBody"));
+        }
+
+        md.AppendLine().AppendLine("## Cavity: the body's own skin a half holds the wrong way round").AppendLine();
+        md.AppendLine("Skin facing down the axis in the half that lifts off up it, or up in the half that comes away down: the cast has");
+        md.AppendLine("to be flexed out of it whatever the flange does. The last column is the least any height field over this axis");
+        md.AppendLine("could leave, so the part of the figure that belongs to the body and the axis rather than to the split.").AppendLine();
+        Row(md, "body", "sweep", "body skin mm²", "held, upper / lower half mm²", "% of body", "held past 10° mm²", "% of body",
+            "least possible over this axis mm² (% of body), past 10° mm² (%)");
+        Rule(md, 8);
+        foreach (var (body, card) in cards)
+        {
+            var least = card["bodyUndercut"];
+            string floor = least is null ? "-"
+                : $"{F0(least, "leastHeldMm2")} ({F1(least, "pctOfBody")}), {F0(least, "leastHeldPast10DegMm2")} ({F1(least, "pctOfBodyPast10Deg")})";
+            foreach (string sweep in Sweeps)
+            {
+                if (card["sweeps"]?[sweep]?["cavityUndercut"] is not { } held) continue;
+                if (Flag(held, "measured") != true) { Row(md, body, Short(sweep), "-", "not two halves", "-", "-", "-", floor); continue; }
+
+                Row(md, body, Short(sweep), F0(held, "bodyAreaMm2"), $"{F0(held, "upperHalfMm2")} / {F0(held, "lowerHalfMm2")}",
+                    F1(held, "pctOfBody"), F0(held, "past10DegMm2"), F1(held, "pctOfBodyPast10Deg"), floor);
+            }
+        }
 
         md.AppendLine().AppendLine("## Where the verdict and what Apply returns disagree, and why each fails").AppendLine();
         Each(cards, (body, sweep, result) =>
@@ -241,8 +305,8 @@ internal static class PartingScorecardReport
 
         md.AppendLine().AppendLine("## Parting line").AppendLine();
         Row(md, "body", "loop", "points", "steer max °", "steer RMS °", "turn RMS °", "height range mm", "off-centre max",
-            "back-steps", "footprint crossings", "turned 30° max mm", "turned 60° max mm");
-        Rule(md, 12);
+            "back-steps", "footprint crossings", "turned 30° max mm", "turned 60° max mm", "steepest climb °", "length past 45° mm");
+        Rule(md, 14);
         foreach (var (body, card) in after)
         {
             before.TryGetValue(body, out var old);
@@ -260,7 +324,8 @@ internal static class PartingScorecardReport
 
                 Row(md, body, i.ToString(CultureInfo.InvariantCulture), Changed(Text(was, "points"), Text(now, "points")),
                     Moved("steerMaxDeg"), Moved("steerRmsDeg"), Moved("turnRmsDeg"), Moved("heightRangeMm"), Moved("offCentreMax"),
-                    Moved("backwardSteps"), Moved("footprintCrossings"), Turned("rotated30"), Turned("rotated60"));
+                    Moved("backwardSteps"), Moved("footprintCrossings"), Turned("rotated30"), Turned("rotated60"),
+                    Moved("steepestClimbDeg"), Moved("steepLengthMm"));
             }
         }
 

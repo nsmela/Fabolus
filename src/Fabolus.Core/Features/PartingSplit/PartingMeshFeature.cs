@@ -622,7 +622,12 @@ public sealed class PartingMeshFeature
 
         if (partingLine is null || !partingLine.IsValid) return MeshErrors.InvalidPartingLine;
 
-        var fitted = BestFitNormal(partingLine.Loops[0]);
+        // Chosen for the surface where the recipe asks for that, and fitted to the line's plane where
+        // it does not - see PartingAxisFit. Both come from the line alone, so the view and a replay
+        // arrive at the same axis from the same recipe.
+        var fitted = parameters.AxisSource == PartingMeshAxisSource.LineFootprint
+            ? PartingAxisFit.Choose(partingLine, parameters.AxisFit).Axis
+            : BestFitNormal(partingLine.Loops[0]);
         if (fitted == Vector3.Zero)
             return new Error("Geometry.PartingLineHasNoPlane",
                 "This parting line encloses no area from any direction, so it cannot supply an axis " +
@@ -702,6 +707,19 @@ public sealed class PartingMeshFeature
                 body.ParentMould.HasValue ? body.ParentMould.Value.Mesh : null);
         }
 
+        // One surface over the whole footprint, found rather than swept, so there is no outer contour
+        // to reach and no hole to patch: it spans whatever the body leaves open.
+        if (parameters.Sweep == PartingMeshSweep.HeightField)
+        {
+            return HeightFieldParting.Build(
+                _engine,
+                partingLine,
+                body.Mesh,
+                body.ParentMould.HasValue ? body.ParentMould.Value.Mesh : null,
+                parameters.Axis,
+                HeightFieldOptionsOf(parameters));
+        }
+
         var meshes = new List<IMesh>();
 
         Result<IMesh> outerMeshResult;
@@ -715,7 +733,8 @@ public sealed class PartingMeshFeature
                     partingLine.Loops[0],
                     parameters.Axis,
                     body.Mesh,
-                    body.ParentMould.Value.Mesh)
+                    body.ParentMould.Value.Mesh,
+                    options: parameters.Loft)
                 : _parting.GenerateSurfaceSweepFlangeMesh3D(
                     partingLine.Loops[0],
                     parameters.Axis,
@@ -781,6 +800,12 @@ public sealed class PartingMeshFeature
     /// </summary>
     public Result<IMesh> ExtrudeFlange(IMesh surface, PartingMeshParameters parameters)
     {
+        // A height field is thickened along its own axis, not along its normals. The two faces are the
+        // same surface moved apart, which cannot cross however steep it is, so there is nothing to
+        // repair and nothing is repaired.
+        if (parameters.Sweep == PartingMeshSweep.HeightField)
+            return HeightFieldParting.Slab(_engine, surface, parameters.Axis, parameters.Depth);
+
         if (parameters.Thickening == PartingMeshThickening.Offset)
         {
             return _parting.ThickenFlange(
@@ -796,7 +821,9 @@ public sealed class PartingMeshFeature
         // sidestepped them. Repairing by cutting reaches the same place without the voxel grid: the
         // same chin cutter comes back with 26, still watertight, and with fewer triangles than it
         // started with. Relaxing, which is what this used to get by default, took it to 1,107.
-        var extruded = _parting.ExtrudeFlange(surface, parameters.Axis, parameters.Depth);
+        var extruded = parameters.Thickening == PartingMeshThickening.ExtrudeFacingFolds
+            ? _parting.ExtrudeFlangeFacingFolds(surface, parameters.Depth)
+            : _parting.ExtrudeFlange(surface, parameters.Axis, parameters.Depth);
         return RepairIfSelfIntersecting(extruded);
     }
 
@@ -991,6 +1018,13 @@ public sealed class PartingMeshFeature
             top = Math.Max(top, vertex.Dot(axis));
         top += extent * HalfSpaceOvershoot;
 
+        if (parameters.Sweep == PartingMeshSweep.HeightField)
+        {
+            var halves = HeightFieldHalves(mould, flangeSurface, parameters);
+            if (halves.IsFailure) return halves.Error;
+            return (halves.Value.Lower, halves.Value.Upper);
+        }
+
         // Repaired as well as the surface it came from. Sweeping the flange along the axis is only
         // fold-free while the flange is a height field over the axis plane, and a sweep that follows
         // the body's normals deliberately is not one - so the tool can pick up crossings the surface
@@ -1092,6 +1126,21 @@ public sealed class PartingMeshFeature
 
             var surface = GenerateFlangeSurfaceFor(mould, lineResult.Value, resolvedCut.Value);
             if (surface.IsFailure) return surface.Error;
+
+            // The one half-space cut that is checked: a height field's tools are clean solids built
+            // from its own grid, so its halves can be held to everything a severed cut's are.
+            if (IsCheckedHeightField(resolvedCut.Value))
+            {
+                var body = GetBodyMesh(mould);
+                if (body.IsFailure) return body.Error;
+
+                var verified = SplitHeightFieldVerified(mould, surface.Value, body.Value, resolvedCut.Value);
+                if (verified.IsFailure) return verified.Error;
+
+                var joined = Combine([verified.Value.Positive, verified.Value.Negative]);
+                if (joined.IsFailure) return joined.Error;
+                return new PartingCut(joined.Value, verified.Value.Report);
+            }
 
             var halves = SplitMouldByHalfSpaces(mould, surface.Value, resolvedCut.Value);
             if (halves.IsFailure) return halves.Error;
@@ -1198,6 +1247,121 @@ public sealed class PartingMeshFeature
         if (report.IsFailure) return report.Error;
 
         // Exactly two by now, biggest first, so the same recipe names the same half Positive every run.
+        var pieces = PartingPieces.Substantial(components);
+        return new VerifiedParting(pieces[0], pieces[1], report.Value);
+    }
+
+    private static HeightFieldOptions HeightFieldOptionsOf(PartingMeshParameters parameters) => new()
+    {
+        CellMm = parameters.HeightFieldCellMm,
+        MaxSlopeDeg = parameters.HeightFieldMaxSlopeDeg,
+        HoldLine = parameters.HeightFieldHoldLine,
+        LineToleranceMm = parameters.HeightFieldLineToleranceMm,
+    };
+
+    private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
+        parameters.Sweep == PartingMeshSweep.HeightField
+        && parameters.SplitMethod == PartingSplitMethod.ShiftedHalfSpaces
+        && parameters.Verification == PartingSplitVerification.Checked;
+
+    /// <summary>
+    /// The two halves of a mould cut by a height-field surface, each taken straight from a boolean:
+    /// what the mould shares with everything under the surface, and with everything over it. The
+    /// tools stop half the gap short of the surface each, so the halves end a full gap apart.
+    /// </summary>
+    /// <param name="admit">Asked of each tool before it cuts.</param>
+    private Result<(IMesh Lower, IMesh Upper)> HeightFieldHalves(
+        MouldMesh mould, IMesh surface, PartingMeshParameters parameters, Func<IMesh, Result>? admit = null)
+    {
+        var axis = parameters.Axis.Normalize();
+        double floor = double.MaxValue, ceiling = double.MinValue;
+        foreach (var vertex in mould.Mesh.Vertices)
+        {
+            double along = vertex.Dot(axis);
+            floor = Math.Min(floor, along);
+            ceiling = Math.Max(ceiling, along);
+        }
+
+        double past = Math.Max(1.0, (ceiling - floor) * HalfSpaceOvershoot);
+        var tools = HeightFieldParting.Tools(_engine, surface, axis, parameters.Depth, floor - past, ceiling + past);
+        if (tools.IsFailure) return tools.Error;
+
+        if (admit is not null)
+        {
+            var below = admit(tools.Value.Below);
+            if (below.IsFailure) return below.Error;
+            var above = admit(tools.Value.Above);
+            if (above.IsFailure) return above.Error;
+        }
+
+        var lower = _engine.Booleans.Intersect(mould.Mesh, tools.Value.Below);
+        if (lower.IsFailure) return lower.Error;
+
+        var upper = _engine.Booleans.Intersect(mould.Mesh, tools.Value.Above);
+        if (upper.IsFailure) return upper.Error;
+
+        if (lower.Value.IsEmpty || upper.Value.IsEmpty)
+            return new Error("Geometry.PartingMeshDidNotDivide",
+                "The parting surface left one half empty, so it does not divide the mould: it passes wholly " +
+                "above or below it.");
+
+        return (lower.Value, upper.Value);
+    }
+
+    /// <summary>
+    /// Cuts the mould with a height-field surface's two tools and returns the halves only if they pass
+    /// the check - the half-space counterpart of <see cref="SplitVerified"/>, held to the same gates.
+    ///
+    /// <para>
+    /// The cutter those gates are asked of is the kerf: the slab between the two tools' faces, which is
+    /// exactly what the cut takes out of the mould (see <see cref="HeightFieldParting.Slab"/>). It has
+    /// to be a clean closed solid that does not cross itself, as any cutter does, and so does each
+    /// tool. The mould less the kerf has to be the two halves and nothing else: two pieces, no specks,
+    /// neither a crumb, both closed, volume conserved, the mould's own surface untouched away from the
+    /// cut. A half that came back in two parts is three pieces and is refused as such.
+    /// </para>
+    ///
+    /// <para>
+    /// The seal is the one gate not asked, because there is nothing for it to ask about. It looks for
+    /// the flange's inner edge coming out of the body, which leaves a bridge of mould across the
+    /// parting; this surface has no inner edge - it carries on through the body to the far side - and
+    /// a bridge, were there one, is a mould that did not come apart, which the piece count catches.
+    /// </para>
+    ///
+    /// <para>
+    /// There is no speck correction either. Sinking the flange along the body's normals, which is
+    /// what <see cref="CutClear"/> does, would leave a surface that is no longer a height field, and
+    /// the whole of this route rests on its being one. A cut that leaves specks is refused.
+    /// </para>
+    /// </summary>
+    /// <param name="parameters">Resolved - see <see cref="ResolveAxis"/>.</param>
+    public Result<VerifiedParting> SplitHeightFieldVerified(
+        MouldMesh mould, IMesh surface, BodyMesh body, PartingMeshParameters parameters)
+    {
+        if (mould is null || surface is null || body is null || parameters is null) return MeshErrors.NullSource;
+        if (parameters.Axis == Vector3.Zero) return MeshErrors.InvalidPullDirection;
+
+        var verifier = new PartingSplitVerifier(_engine, _parting);
+
+        var kerf = HeightFieldParting.Slab(_engine, surface, parameters.Axis, parameters.Depth);
+        if (kerf.IsFailure) return kerf.Error;
+
+        var clean = verifier.CheckCutter(kerf.Value);
+        if (clean.IsFailure) return clean.Error;
+
+        var halves = HeightFieldHalves(mould, surface, parameters, verifier.CheckCutter);
+        if (halves.IsFailure) return halves.Error;
+
+        var lower = _engine.Evaluators.SeparateComponents(halves.Value.Lower);
+        if (lower.IsFailure) return lower.Error;
+        var upper = _engine.Evaluators.SeparateComponents(halves.Value.Upper);
+        if (upper.IsFailure) return upper.Error;
+
+        IReadOnlyList<IMesh> components = [.. lower.Value, .. upper.Value];
+        var report = verifier.CheckPieces(mould, body, surface, kerf.Value, components, parameters.Axis.Normalize());
+        if (report.IsFailure) return report.Error;
+
+        // Exactly two by now, biggest first, as the severed route names them.
         var pieces = PartingPieces.Substantial(components);
         return new VerifiedParting(pieces[0], pieces[1], report.Value);
     }
@@ -1337,6 +1501,18 @@ public sealed class PartingMeshFeature
         {
             var surface = GenerateFlangeSurfaceFor(mould, lineResult.Value, resolved.Value);
             if (surface.IsFailure) return surface.Error;
+
+            // A recipe committed checked is replayed checked, as the severed route below does.
+            if (IsCheckedHeightField(resolved.Value))
+            {
+                var body = GetBodyMesh(mould);
+                if (body.IsFailure) return body.Error;
+
+                var verified = SplitHeightFieldVerified(mould, surface.Value, body.Value, resolved.Value);
+                if (verified.IsFailure) return verified.Error;
+
+                return (verified.Value.Positive, verified.Value.Negative);
+            }
 
             return SplitMouldByHalfSpaces(mould, surface.Value, resolved.Value);
         }
@@ -1595,6 +1771,23 @@ public enum PartingMeshThickening
     /// </para>
     /// </summary>
     Offset,
+
+    /// <summary>
+    /// <see cref="Extrude"/>, with the vertices on a fold moved along the direction that faces every
+    /// face round them instead of along their area-weighted normal - see
+    /// <see cref="Fabolus.Core.Geometry.IPartingTools.ExtrudeFlangeFacingFolds"/>.
+    ///
+    /// <para>
+    /// Extruding does not only copy a surface's crossings; along a sharp fold it makes its own. The
+    /// weighted normal of a fold's vertex is carried by whichever faces are larger and can lean more
+    /// than a right angle from the smaller ones, and the copy of the vertex then comes out through a
+    /// face it belongs to. Every one of the 75 crossings in larynx_small's lofted cutter is that, and
+    /// every one of the 6 in chin's swept one, on surfaces that do not cross themselves at all. Facing
+    /// the fold takes both to none. A vertex that is not on a fold is moved exactly as
+    /// <see cref="Extrude"/> moves it, so a surface without one gives the identical cutter.
+    /// </para>
+    /// </summary>
+    ExtrudeFacingFolds,
 }
 
 /// <summary>Which of the two ways of dividing the mould with the parting mesh is used.</summary>
@@ -1730,6 +1923,29 @@ public enum PartingMeshSweep
     /// </para>
     /// </summary>
     SkinBisector,
+
+    /// <summary>
+    /// One height at every point of the mould's footprint: the membrane stretched between the body's
+    /// two skins and through the parting line. See <see cref="Geometry.HeightFieldParting"/>.
+    ///
+    /// <para>
+    /// The other sweeps build a flange and then find out whether the halves it makes come apart. This
+    /// one cannot make halves that do not: nothing of a height field is turned over or lies over itself,
+    /// and the half above it slides off the half below along the axis whatever shape the body is. It is
+    /// cut with <see cref="PartingSplitMethod.ShiftedHalfSpaces"/>, each half straight from a boolean
+    /// against a solid built from the same grid, and its cutter is the surface thickened along the axis,
+    /// which cannot cross itself.
+    /// </para>
+    ///
+    /// <para>
+    /// What it cannot do is be flatter than the line it passes through. Held to the line, which is the
+    /// default, it is as steep as the line climbs. With
+    /// <see cref="PartingMeshParameters.HeightFieldHoldLine"/> off it leaves the line where holding to
+    /// it would be steeper than <see cref="PartingMeshParameters.HeightFieldMaxSlopeDeg"/> and parts
+    /// the body some way off the line instead.
+    /// </para>
+    /// </summary>
+    HeightField,
 }
 
 /// <summary>Which of the two ways of choosing the parting mesh's axis is in force.</summary>
@@ -1764,6 +1980,22 @@ public enum PartingMeshAxisSource
     /// </para>
     /// </summary>
     PartingLine,
+
+    /// <summary>
+    /// The direction, near the parting line's best-fit normal, that the line is best seen from: its
+    /// footprint crossing itself and doubling back least, then the least of its length climbing past
+    /// the print limit - see <see cref="PartingAxisFit"/>, tuned by
+    /// <see cref="PartingMeshParameters.AxisFit"/>.
+    ///
+    /// <para>
+    /// <see cref="PartingLine"/> fits the axis to the plane the line lies nearest, which is the
+    /// direction it encloses most area from and nothing more. A flange swept across that axis folds
+    /// wherever the line overhangs itself by even a few degrees, as chin's does at its notch, and
+    /// another direction a few degrees off sees the same line as a simple loop. This asks for that
+    /// direction. Like <see cref="PartingLine"/> it uses no pull direction but for the sign.
+    /// </para>
+    /// </summary>
+    LineFootprint,
 }
 
 /// <summary>
@@ -1779,6 +2011,19 @@ public sealed record PartingMeshParameters
     /// of the build reads <see cref="Axis"/> and none of them resolves this for itself.
     /// </summary>
     public PartingMeshAxisSource AxisSource { get; init; } = PartingMeshAxisSource.PullDirection;
+
+    /// <summary>
+    /// How the axis is chosen under <see cref="PartingMeshAxisSource.LineFootprint"/>; ignored by the
+    /// other sources. Part of the recipe so a saved split replays on the axis it was committed on
+    /// whatever the defaults later become.
+    /// </summary>
+    public PartingAxisOptions AxisFit { get; init; } = PartingAxisOptions.Default;
+
+    /// <summary>
+    /// Choices in how <see cref="PartingMeshSweep.MouldLoft"/> is built; ignored by the other sweeps.
+    /// The default is the loft as it has always been built.
+    /// </summary>
+    public PartingLoftOptions Loft { get; init; } = PartingLoftOptions.Default;
 
     /// <summary>How the flange is swept outward from the line - see <see cref="PartingMeshSweep"/>.</summary>
     public PartingMeshSweep Sweep { get; init; } = PartingMeshSweep.PlanarWavefront;
@@ -1896,6 +2141,52 @@ public sealed record PartingMeshParameters
     /// </para>
     /// </summary>
     public double NormalFollowMm { get; init; } = 15.0;
+
+    /// <summary>
+    /// Spacing of the grid <see cref="PartingMeshSweep.HeightField"/> solves and meshes its surface on,
+    /// in mm. Only consulted under that sweep.
+    /// </summary>
+    public double HeightFieldCellMm { get; init; } = 1.0;
+
+    /// <summary>
+    /// The slope, in degrees off level, past which <see cref="PartingMeshSweep.HeightField"/> charges
+    /// the mating face heavily for being steep. Only consulted under that sweep.
+    ///
+    /// <para>
+    /// 90 is the default and charges nothing: the surface is the plain membrane through the line. Set
+    /// it to the slope the face should stay under and a climb that would pass it is spread over more of
+    /// the face. What the line itself makes steep stays steep unless
+    /// <see cref="HeightFieldHoldLine"/> is turned off.
+    /// </para>
+    /// </summary>
+    public double HeightFieldMaxSlopeDeg { get; init; } = 90.0;
+
+    /// <summary>
+    /// Whether <see cref="PartingMeshSweep.HeightField"/> keeps its surface on the parting line however
+    /// steep that makes it. Only consulted under that sweep.
+    ///
+    /// <para>
+    /// On is the default: the halves part where the line was traced. Off, the surface leaves the line
+    /// wherever holding to it would be steeper than <see cref="HeightFieldMaxSlopeDeg"/>, and the face
+    /// flattens there at the cost of the halves parting off the line - across the body's own skin, so
+    /// that part of the cast sits in the half the line had given to the other.
+    /// </para>
+    /// </summary>
+    public bool HeightFieldHoldLine { get; init; } = true;
+
+    /// <summary>
+    /// How closely <see cref="PartingMeshSweep.HeightField"/> holds its surface to the parting line, as
+    /// the most a node beside the line may sit above or below the line's height at the nearest point
+    /// of it, in mm. Only consulted under that sweep.
+    ///
+    /// <para>
+    /// Null is the default and the loosest: a node is held within the range of heights the line has
+    /// within a cell of it, which lets the surface round off the line's jitter and the corners of its
+    /// climbs. Zero holds the surface to the line itself, so the body is parted exactly where the line
+    /// was traced and the face beside it is exactly as steep as the line.
+    /// </para>
+    /// </summary>
+    public double? HeightFieldLineToleranceMm { get; init; }
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;

@@ -1,0 +1,252 @@
+{
+  "body": "nose",
+  "strategy": {
+    "shape": "Shell",
+    "genus": 0,
+    "cutsNeeded": 1,
+    "rims": [
+      "Wall"
+    ],
+    "surfacePiecesWhenWalled": 3,
+    "recommended": "ExtrusionBorder",
+    "wallMm": 5.6641
+  },
+  "line": {
+    "traceMs": 132,
+    "loops": 1,
+    "wallRims": 1,
+    "rims": 1,
+    "axis": [
+      -0.0635,
+      0.997,
+      -0.0453
+    ],
+    "perLoop": [
+      {
+        "points": 80,
+        "perimeterMm": 169.4515,
+        "spacingMedianMm": 2.1271,
+        "turnMaxDeg": 36.6287,
+        "turnRmsDeg": 15.0679,
+        "steerMaxDeg": 20.209,
+        "steerRmsDeg": 6.8248,
+        "heightRangeMm": 14.5208,
+        "steepestClimbDeg": 43.8044,
+        "offSurfaceMaxMm": 0,
+        "offCentreMedian": 0.0114,
+        "offCentreMax": 0.0669,
+        "pctBeyondQuarter": 0,
+        "creaseToLineOverWall": 0.518,
+        "bandSpanMm": 5.5649,
+        "turnsAboutAxis": -1,
+        "backwardSteps": 0,
+        "footprintCrossings": 0
+      }
+    ],
+    "consistency": {
+      "runTwice": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      },
+      "openedAgain": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      },
+      "savedAndReopened": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      },
+      "rotated30": {
+        "medianMm": 0.0126,
+        "maxMm": 0.2935,
+        "sameLoops": true
+      },
+      "rotated60": {
+        "medianMm": 0.0126,
+        "maxMm": 0.2936,
+        "sameLoops": true
+      },
+      "rotated90": {
+        "medianMm": 0,
+        "maxMm": 0,
+        "sameLoops": true
+      }
+    }
+  },
+  "sweeps": {
+    "HeightField": {
+      "surfaceMs": 111,
+      "slopeWhole": {
+        "areaMm2": 4875.3411,
+        "medianDeg": 23,
+        "p90Deg": 53.5,
+        "maxDeg": 63.3,
+        "pctPast45": 28.3
+      },
+      "slopeMating": {
+        "areaMm2": 724.1948,
+        "medianDeg": 14.1,
+        "p90Deg": 28.6,
+        "maxDeg": 45.8,
+        "pctPast45": 0.1
+      },
+      "singleValued": {
+        "surfaceSelfIntersections": 0,
+        "matingAreaMm2": 724.1948,
+        "againstAxisMm2": 0,
+        "doubledOverMm2": 0,
+        "passes": true
+      },
+      "dihedral": {
+        "rippleAcrossRadialEdges": {
+          "edges": 897,
+          "medianDeg": 1.6,
+          "p99Deg": 16.7,
+          "maxDeg": 26.6
+        },
+        "bendAcrossLoopEdges": {
+          "edges": 914,
+          "medianDeg": 1.7,
+          "p99Deg": 23.8,
+          "maxDeg": 39.9
+        }
+      },
+      "steep": {
+        "regions": 1,
+        "areaByCauseMm2": {
+          "neither": 0.7
+        },
+        "largest": [
+          {
+            "areaMm2": 0.7,
+            "cause": "neither",
+            "meanDeg": 45.8,
+            "maxDeg": 45.8,
+            "lineClimbDeg": 36.2,
+            "nearestToLineMm": 1.1,
+            "at": [
+              -21,
+              -0.6,
+              5.2
+            ]
+          }
+        ]
+      },
+      "seal": {
+        "rimPoints": 0,
+        "breached": 0,
+        "worstOutsideMm": 0,
+        "applies": false
+      },
+      "realisedLine": {
+        "lengthMm": 170.1,
+        "tracedLengthMm": 169.5,
+        "meanOffMm": 0.1939,
+        "p90OffMm": 0.399,
+        "maxOffMm": 0.6891,
+        "pctPast1Mm": 0,
+        "pctPast3Mm": 0,
+        "pctOutsideRimWall": 6.4
+      },
+      "recipe": {
+        "cellMm": 1,
+        "maxSlopeDeg": 45,
+        "holdLine": false,
+        "grid": [
+          65,
+          65
+        ]
+      },
+      "cutter": {
+        "watertight": true,
+        "manifold": true,
+        "boundaryEdges": 0,
+        "nonManifoldEdges": 0,
+        "selfIntersections": 0,
+        "triangles": 16896
+      },
+      "cutMs": 129,
+      "pieces": {
+        "componentsFirstCut": 2,
+        "specksFirstCut": 0,
+        "specksAfterClearing": 0,
+        "substantial": 2,
+        "sharesPct": [
+          56.6674,
+          43.1983
+        ],
+        "watertight": [
+          true,
+          true
+        ],
+        "manifold": [
+          true,
+          true
+        ],
+        "selfIntersections": [
+          0,
+          0
+        ],
+        "applyPath": "returns",
+        "previewPath": "returns"
+      },
+      "volume": {
+        "mouldMm3": 51963.4752,
+        "kerfMm3": 69.7988,
+        "piecesMm3": 51893.6764,
+        "errorMm3": 0,
+        "errorPpm": 0
+      },
+      "unchanged": {
+        "cavityVerticesChecked": 731,
+        "cavityMoved": 0,
+        "cavityWorstMm": 0,
+        "mouldVerticesMoved": 0,
+        "mouldWorstMm": 0,
+        "pieceVerticesOffMould": 0,
+        "pieceWorstMm": 0,
+        "passes": true
+      },
+      "pullApart": {
+        "direction": "-axis",
+        "worstMm3": 0,
+        "atMm": 0,
+        "passes": true
+      },
+      "cavityUndercut": {
+        "measured": true,
+        "bodyAreaMm2": 5950.3,
+        "pctOfBodyInUpperHalf": 47.7,
+        "upperHalfMm2": 22.4,
+        "lowerHalfMm2": 103.8,
+        "pctOfBody": 2.1,
+        "past10DegMm2": 40.3,
+        "pctOfBodyPast10Deg": 0.7
+      },
+      "bestPull": {
+        "againstMm2": 0,
+        "tiltFromAxisDeg": 0.9
+      },
+      "applied": {
+        "succeeded": true,
+        "checked": true,
+        "warnings": [],
+        "componentSharesPct": [
+          56.6674,
+          43.1983
+        ]
+      }
+    }
+  },
+  "bodyUndercut": {
+    "bodyAreaMm2": 5950.3,
+    "leastHeldMm2": 4.4,
+    "pctOfBody": 0.1,
+    "leastHeldPast10DegMm2": 0,
+    "pctOfBodyPast10Deg": 0,
+    "pctOfFootprintThatCosts": 0.1
+  }
+}

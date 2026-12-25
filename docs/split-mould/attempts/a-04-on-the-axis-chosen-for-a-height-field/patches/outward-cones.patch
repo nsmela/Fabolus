@@ -1,0 +1,236 @@
+diff --git a/src/Fabolus.Core/Features/PartingSplit/PartingMeshFeature.cs b/src/Fabolus.Core/Features/PartingSplit/PartingMeshFeature.cs
+index b4c0c5e..3892b4d 100644
+--- a/src/Fabolus.Core/Features/PartingSplit/PartingMeshFeature.cs
++++ b/src/Fabolus.Core/Features/PartingSplit/PartingMeshFeature.cs
+@@ -1257,6 +1257,7 @@ public sealed class PartingMeshFeature
+         MaxSlopeDeg = parameters.HeightFieldMaxSlopeDeg,
+         HoldLine = parameters.HeightFieldHoldLine,
+         LineToleranceMm = parameters.HeightFieldLineToleranceMm,
++        OutwardSlopeDeg = parameters.HeightFieldOutwardSlopeDeg,
+     };
+ 
+     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
+@@ -2188,6 +2189,19 @@ public sealed record PartingMeshParameters
+     /// </summary>
+     public double? HeightFieldLineToleranceMm { get; init; }
+ 
++    /// <summary>
++    /// The steepest <see cref="PartingMeshSweep.HeightField"/> lets its surface stand off any point of
++    /// the parting line outside the body, in degrees off level. Only consulted under that sweep.
++    ///
++    /// <para>
++    /// Null is the default and sets no bound: the mating face is a plain membrane, which falls away
++    /// from the crests and troughs of the line as steeply as the line climbs between them. With a
++    /// bound the face leaves the line near level wherever the line is near level, as a loft does, and
++    /// is steep only beside the stretches of line that are.
++    /// </para>
++    /// </summary>
++    public double? HeightFieldOutwardSlopeDeg { get; init; }
++
+     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
+     public const double DefaultDepth = 0.1;
+ 
+diff --git a/src/Fabolus.Core/Geometry/HeightFieldParting.cs b/src/Fabolus.Core/Geometry/HeightFieldParting.cs
+index 14c54ea..5b7c71b 100644
+--- a/src/Fabolus.Core/Geometry/HeightFieldParting.cs
++++ b/src/Fabolus.Core/Geometry/HeightFieldParting.cs
+@@ -39,6 +39,21 @@ public sealed record HeightFieldOptions
+     /// </summary>
+     public double? LineToleranceMm { get; init; }
+ 
++    /// <summary>
++    /// The steepest the surface outside the body may stand off any point of the parting line, in
++    /// degrees off level; null for no such bound, which leaves the mating face a plain membrane.
++    ///
++    /// <para>
++    /// A membrane held to a line that rises and falls is steep at the line's crests and troughs too: it
++    /// falls away from them as steeply as the line climbs between them. With a bound, every node
++    /// outside the body is kept under the cones of this slope opening upward from every point of the
++    /// line and over the ones opening downward, so it leaves the line near level wherever the line is
++    /// near level. Where the line itself climbs more steeply than the bound the cones cross and the
++    /// surface is free between them, as it is without one.
++    /// </para>
++    /// </summary>
++    public double? OutwardSlopeDeg { get; init; }
++
+     /// <summary>
+     /// How far inside the body the surface keeps from the skin it runs under or over, in mm, wherever
+     /// the body is thick enough to allow it. What stops the surface lying along a flat face.
+@@ -191,7 +206,7 @@ public static class HeightFieldParting
+         if (axis.LengthSquared < 1e-18) return MeshErrors.InvalidPullDirection;
+ 
+         var layout = Layout(body, mould, axis, options.CellMm);
+-        var limits = LimitsFromLine(engine, layout, body, line, options.LineToleranceMm);
++        var limits = LimitsFromLine(engine, layout, body, line, options.LineToleranceMm, options.OutwardSlopeDeg);
+         if (limits.IsFailure) return limits.Error;
+ 
+         double start = line.Loops.SelectMany(l => l).Average(p => p.Dot(layout.Axis));
+@@ -240,14 +255,19 @@ public static class HeightFieldParting
+     /// one a ceiling and the lower one a floor - see <see cref="HeightFieldLimits"/>.
+     /// </summary>
+     /// <param name="lineToleranceMm">See <see cref="HeightFieldOptions.LineToleranceMm"/>.</param>
++    /// <param name="outwardSlopeDeg">See <see cref="HeightFieldOptions.OutwardSlopeDeg"/>.</param>
+     public static Result<HeightFieldLimits> LimitsFromLine(
+-        IGeometryEngine engine, HeightFieldGrid layout, IMesh body, PartingLine line, double? lineToleranceMm = null)
++        IGeometryEngine engine, HeightFieldGrid layout, IMesh body, PartingLine line,
++        double? lineToleranceMm = null, double? outwardSlopeDeg = null)
+     {
+         var skins = Skins(engine, body, line, layout.Axis);
+         if (skins.IsFailure) return skins.Error;
+ 
++        double cone = outwardSlopeDeg is { } degrees && degrees < 89.999
++            ? Math.Tan(Math.Max(degrees, 1.0) * Math.PI / 180.0)
++            : double.PositiveInfinity;
+         var (top, bottom) = Limits(
+-            body, line, skins.Value, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv);
++            body, line, skins.Value, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv, cone);
+         if (lineToleranceMm is { } tolerance)
+             HoldToLine(
+                 line, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv,
+@@ -451,7 +471,7 @@ public static class HeightFieldParting
+     /// </summary>
+     private static (double[] Top, double[] Bottom) Limits(
+         IMesh body, PartingLine line, byte[] skin, Vector3 u, Vector3 v, Vector3 axis,
+-        double u0, double v0, double cell, int nu, int nv)
++        double u0, double v0, double cell, int nu, int nv, double cone)
+     {
+         int cu = nu - 1, cv = nv - 1;
+         var cellTop = new double[cu * cv];
+@@ -509,6 +529,15 @@ public static class HeightFieldParting
+                 }
+         }
+ 
++        // Which cells have anything of the body or the line over them, before the line is laid in:
++        // a node none of whose cells has either is outside the body and clear of the rim.
++        bool coned = !double.IsPositiveInfinity(cone);
++        var taken = coned ? new bool[cu * cv] : null;
++        if (taken is not null)
++            for (int c = 0; c < taken.Length; c++)
++                taken[c] = !double.IsPositiveInfinity(cellTop[c]) || !double.IsNegativeInfinity(cellBottom[c]);
++
++        var samples = coned ? new List<(double U, double V, double Z)>() : null;
+         foreach (var loop in line.Loops)
+             for (int k = 0; k < loop.Count; k++)
+             {
+@@ -517,13 +546,16 @@ public static class HeightFieldParting
+                 for (int s = 0; s <= steps; s++)
+                 {
+                     var at = p.LerpTo(q, (double)s / steps);
++                    double z = at.Dot(axis);
++                    if (s < steps && (s & 1) == 0) samples?.Add((at.Dot(u), at.Dot(v), z));
++
+                     int i = (int)Math.Floor((at.Dot(u) - u0) / cell), j = (int)Math.Floor((at.Dot(v) - v0) / cell);
+                     if (i < 0 || j < 0 || i >= cu || j >= cv) continue;
+ 
+-                    double z = at.Dot(axis);
+                     int c = (j * cu) + i;
+                     cellTop[c] = Math.Min(cellTop[c], z);
+                     cellBottom[c] = Math.Max(cellBottom[c], z);
++                    if (taken is not null) taken[c] = true;
+                 }
+             }
+ 
+@@ -546,9 +578,55 @@ public static class HeightFieldParting
+                 bottom[(j * nu) + i] = most;
+             }
+ 
++        if (taken is not null && samples is { Count: > 0 })
++            KeepWithinCones(samples, taken, u0, v0, cell, nu, nv, cone, top, bottom);
++
+         return (top, bottom);
+     }
+ 
++    /// <summary>
++    /// Bounds every node outside the body and clear of the rim by the line: under every cone of slope
++    /// <paramref name="cone"/> opening upward from a point of the line, and over every one opening
++    /// downward. Those are the highest and the lowest a surface can be there and still stand off no
++    /// point of the line more steeply than the cones do.
++    ///
++    /// <para>
++    /// Where the line is steeper than the cones between two of its own points the two bounds cross, and
++    /// they are handed on crossed: the solve takes a crossed pair as anywhere between the two, which is
++    /// where the least is asked of either. A pair that does not cross is handed on the same way round,
++    /// ceiling as floor, so that it is taken as it stands and not as the two skins of a body, with a
++    /// margin kept off each.
++    /// </para>
++    /// </summary>
++    private static void KeepWithinCones(
++        List<(double U, double V, double Z)> samples, bool[] taken, double u0, double v0, double cell, int nu, int nv,
++        double cone, double[] top, double[] bottom)
++    {
++        int cu = nu - 1, cv = nv - 1;
++        Parallel.For(0, nu * nv, n =>
++        {
++            int i = n % nu, j = n / nu;
++            for (int dj = -1; dj <= 0; dj++)
++                for (int di = -1; di <= 0; di++)
++                {
++                    int ci = i + di, cj = j + dj;
++                    if (ci >= 0 && cj >= 0 && ci < cu && cj < cv && taken[(cj * cu) + ci]) return;
++                }
++
++            double x = u0 + (i * cell), y = v0 + (j * cell);
++            double ceiling = double.PositiveInfinity, floor = double.NegativeInfinity;
++            foreach (var (su, sv, z) in samples)
++            {
++                double reach = cone * Math.Sqrt(((x - su) * (x - su)) + ((y - sv) * (y - sv)));
++                ceiling = Math.Min(ceiling, z + reach);
++                floor = Math.Max(floor, z - reach);
++            }
++
++            top[n] = Math.Min(floor, ceiling);
++            bottom[n] = Math.Max(floor, ceiling);
++        });
++    }
++
+     /// <summary>How far apart along the line, in cells of its footprint, two stretches are before they count as two.</summary>
+     private const double OneStretchCells = 4.0;
+ 
+diff --git a/tests/Fabolus.Core.Tests/Features/PartingSplit/HeightFieldPartingTests.cs b/tests/Fabolus.Core.Tests/Features/PartingSplit/HeightFieldPartingTests.cs
+index 8a53a22..b9a2371 100644
+--- a/tests/Fabolus.Core.Tests/Features/PartingSplit/HeightFieldPartingTests.cs
++++ b/tests/Fabolus.Core.Tests/Features/PartingSplit/HeightFieldPartingTests.cs
+@@ -276,6 +276,43 @@ public class HeightFieldPartingTests
+         loose.Should().BeGreaterThan(exact, "the loosest hold only keeps a node within the line's range in a cell");
+     }
+ 
++    [Fact]
++    public void Solve_WithAnOutwardSlope_StandsOffNoPointOfTheLineMoreSteeply()
++    {
++        // The same tipped great circle. It climbs at thirty degrees at its steepest, so cones of forty
++        // standing on it never cross, and every node outside the sphere has to be inside all of them.
++        var sphere = _engine.Generators.GenerateSphere(Vector3.Zero, 10.0, 48).Value;
++        double tip = 30.0 * Math.PI / 180.0, cone = Math.Tan(40.0 * Math.PI / 180.0);
++        var loop = Enumerable.Range(0, 96).Select(k =>
++        {
++            double t = 2.0 * Math.PI * k / 96;
++            return new Vector3(10.0 * Math.Cos(t), 10.0 * Math.Sin(t) * Math.Cos(tip), 10.0 * Math.Sin(t) * Math.Sin(tip));
++        }).ToList();
++
++        var solved = HeightFieldParting.Solve(
++            _engine, new PartingLine([loop]), sphere, null, Vector3.UnitZ, HeightFieldOptions.Default with { OutwardSlopeDeg = 40.0 });
++        solved.IsSuccess.Should().BeTrue(solved.IsFailure ? solved.Error.Description : "");
++
++        var grid = solved.Value;
++        int outside = 0;
++        for (int j = 0; j < grid.Nv; j++)
++            for (int i = 0; i < grid.Nu; i++)
++            {
++                var at = grid.Point(i, j, grid.Heights[(j * grid.Nu) + i]);
++                double u = at.Dot(grid.U), v = at.Dot(grid.V);
++                if (Math.Sqrt((u * u) + (v * v)) < 10.0 + (2.0 * grid.Cell)) continue;
++
++                outside++;
++                foreach (var p in loop)
++                {
++                    double du = u - p.Dot(grid.U), dv = v - p.Dot(grid.V);
++                    Math.Abs(at.Z - p.Z).Should().BeLessThanOrEqualTo((cone * Math.Sqrt((du * du) + (dv * dv))) + 1e-6);
++                }
++            }
++
++        outside.Should().BeGreaterThan(100);
++    }
++
+     [Theory]
+     [InlineData("ear.3mf")]
+     [InlineData("nose.3mf")]

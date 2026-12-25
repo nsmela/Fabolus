@@ -61,7 +61,36 @@ public class PartingScorecard
     private static readonly double[] TiltsDeg = [30.0, 60.0, 90.0];
 
     private static readonly PartingMeshSweep[] Sweeps =
-        [PartingMeshSweep.MouldLoft, PartingMeshSweep.SurfaceSweep, PartingMeshSweep.SkinBisector];
+        [PartingMeshSweep.MouldLoft, PartingMeshSweep.SurfaceSweep, PartingMeshSweep.SkinBisector, PartingMeshSweep.HeightField];
+
+    /// <summary>
+    /// The height-field sweep's settings, as this run scores it. FABOLUS_HEIGHTFIELD_CELL,
+    /// FABOLUS_HEIGHTFIELD_SLOPE and FABOLUS_HEIGHTFIELD_HOLD (0 or 1) override them for a scratch run; a
+    /// recorded attempt changes them here.
+    /// </summary>
+    private static double HeightFieldCellMm => Setting("FABOLUS_HEIGHTFIELD_CELL", 1.0);
+
+    private static double HeightFieldMaxSlopeDeg => Setting("FABOLUS_HEIGHTFIELD_SLOPE", 90.0);
+
+    private static bool HeightFieldHoldLine => Setting("FABOLUS_HEIGHTFIELD_HOLD", 1.0) != 0.0;
+
+    /// <summary>Negative for the loosest hold, which is the recipe's null.</summary>
+    private static double? HeightFieldLineToleranceMm =>
+        Setting("FABOLUS_HEIGHTFIELD_LINE_TOLERANCE", -1.0) is var tolerance && tolerance < 0.0 ? null : tolerance;
+
+    /// <summary>
+    /// Which axis the height field is built on: "fitted" for the line's own best-fit normal (the
+    /// default), "field" for the one chosen for a height field, "loft" for the one chosen for the loft.
+    /// FABOLUS_HEIGHTFIELD_AXIS overrides it for a scratch run.
+    /// </summary>
+    private static string HeightFieldAxis =>
+        Environment.GetEnvironmentVariable("FABOLUS_HEIGHTFIELD_AXIS")?.Trim().ToLowerInvariant() is { Length: > 0 } named
+            ? named
+            : "fitted";
+
+    private static double Setting(string name, double fallback) =>
+        double.TryParse(Environment.GetEnvironmentVariable(name), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out double value) ? value : fallback;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -90,10 +119,32 @@ public class PartingScorecard
 
     private static PartingMeshParameters MeshRecipe(PartingMeshSweep sweep) => PartingMeshParameters.Default with
     {
-        AxisSource = PartingMeshAxisSource.PartingLine,
+        // The axis is chosen for the surface that is going to be built on it. The loft and the other
+        // swept flanges take the direction the line's footprint is simplest from. The height field
+        // stays on the line's own best-fit normal: attempt a-04 put it on the axis chosen for it, and
+        // on the one chosen for the loft, and it was steeper on both and further off the traced line.
+        AxisSource = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "fitted"
+            ? PartingMeshAxisSource.PartingLine
+            : PartingMeshAxisSource.LineFootprint,
+        AxisFit = PartingAxisOptions.Default with
+        {
+            Objective = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "field"
+                ? PartingAxisObjective.HeightField
+                : PartingAxisObjective.Loft,
+        },
         Sweep = sweep,
-        SplitMethod = PartingSplitMethod.SeveredComponents,
-        Thickening = PartingMeshThickening.Extrude,
+
+        // A height field is cut a half at a time, each straight from a boolean against a solid built
+        // from its own grid; every other sweep is cut by subtracting its cutter and taking the pieces.
+        SplitMethod = sweep == PartingMeshSweep.HeightField
+            ? PartingSplitMethod.ShiftedHalfSpaces
+            : PartingSplitMethod.SeveredComponents,
+        HeightFieldCellMm = HeightFieldCellMm,
+        HeightFieldMaxSlopeDeg = HeightFieldMaxSlopeDeg,
+        HeightFieldHoldLine = HeightFieldHoldLine,
+        HeightFieldLineToleranceMm = HeightFieldLineToleranceMm,
+        Thickening = PartingMeshThickening.ExtrudeFacingFolds,
+        Loft = new PartingLoftOptions { SealBleedRing = true, Centre = PartingLoftCentre.LeastDoublingBack },
         Depth = PartingMeshParameters.DefaultDepth,
         FlangeMaxSlopeDeg = 80.0,
         NormalFollowMm = 100.0,
@@ -310,6 +361,12 @@ public class PartingScorecard
         var axis = axisResolved.Value.Axis.Normalize();
         var (u, v) = Frame(axis);
 
+        // The axis the recipe used to resolve to: the line's own best-fit normal. Kept beside the one
+        // in force so a run says how far the axis was moved and what the line looked like before.
+        var fittedAxis = PartingAxisFit.FittedNormal(line.Loops[0]);
+        var alongFitted = PartingAxisFit.Score(line, fittedAxis);
+        var alongAxis = PartingAxisFit.Score(line, axis);
+
         var loops = new List<Dictionary<string, object?>>();
         var turnings = new List<double[]>();
         var biases = new List<double[]?>();
@@ -333,12 +390,24 @@ public class PartingScorecard
             ["wallRims"] = bands.Count,
             ["rims"] = rims.Count,
             ["axis"] = new[] { R(axis.X), R(axis.Y), R(axis.Z) },
+            ["fittedAxis"] = new[] { R(fittedAxis.X), R(fittedAxis.Y), R(fittedAxis.Z) },
+            ["axisOffFittedDeg"] = R1(alongAxis.TiltDeg),
+            ["steepLengthMm"] = R1(alongAxis.SteepLengthMm),
+            ["alongFittedAxis"] = new Dictionary<string, object?>
+            {
+                ["footprintCrossings"] = alongFitted.FootprintCrossings,
+                ["backwardSteps"] = alongFitted.BackSteps,
+                ["backwardDeg"] = R(alongFitted.BackwardDeg),
+                ["steepLengthMm"] = R1(alongFitted.SteepLengthMm),
+                ["steepestClimbDeg"] = R1(alongFitted.SteepestClimbDeg),
+            },
             ["perLoop"] = loops,
             ["consistency"] = consistency,
         };
 
         if (!string.IsNullOrWhiteSpace(directory))
             DrawLine(Path.Combine(directory, id + "-line.png"), id, body.Mesh, line, bands, axis, turnings, biases);
+            DrawAxis(Path.Combine(directory, id + "-axis.png"), id, body.Mesh, line, axis);
 
         // ------------------------------------------------------------ each sweep
         var sweeps = new Dictionary<string, object?>();
@@ -354,7 +423,7 @@ public class PartingScorecard
             sweeps[sweep.ToString()] = result;
             try
             {
-                ScoreSweep(sweep, mould, body, line, bodyIndex, mouldIndex, result, tiles, directory, id);
+                ScoreSweep(sweep, mould, body, line, bands, bodyIndex, mouldIndex, result, tiles, directory, id);
             }
             catch (Exception e)
             {
@@ -365,12 +434,16 @@ public class PartingScorecard
 
         card["sweeps"] = sweeps;
 
+        // ------------------------------------------------------------ what the body costs any split
+        card["bodyUndercut"] = LeastUndercut(body.Mesh, axis);
+
         if (!string.IsNullOrWhiteSpace(directory) && tiles.Count > 0)
         {
             ContactSheet.Save(Path.Combine(directory, id + "-flange.png"), tiles, 6, TileSize, Options.Background,
                 $"{id}: flange per sweep, app recipe (only the part inside the mould is coloured)",
                 [("flat", Flat), ("45 deg", Warm), ("past 45 deg", Steep), ("against the axis / doubled over / fouling", Fold),
-                 ("inside the body (seal strip)", SealStrip), ("parting line", LineColour)]);
+                 ("inside the body (seal strip)", SealStrip), ("parting line", LineColour),
+                 ("where a height field really parts the body", Realised)]);
         }
     }
 
@@ -430,6 +503,18 @@ public class PartingScorecard
         var heights = loop.Select(p => p.Dot(axis)).ToArray();
         metrics["heightRangeMm"] = R(heights.Max() - heights.Min());
         metrics["steepestClimbDeg"] = R(steepest);
+
+        // How much of the loop climbs past the print limit, as length. The steepest climb is one
+        // segment; this is how far the mating face beside the line is held past the limit by it.
+        double steepLength = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+            var step = loop[(i + 1) % n] - loop[i];
+            if (step.Length > 1e-9 && Math.Asin(Math.Min(1.0, Math.Abs(step.Normalize().Dot(axis)))) * 180.0 / Math.PI > SteepDeg)
+                steepLength += step.Length;
+        }
+
+        metrics["steepLengthMm"] = R1(steepLength);
 
         metrics["offSurfaceMaxMm"] = R(loop.Max(p =>
         {
@@ -560,7 +645,7 @@ public class PartingScorecard
     // ==================================================================== one sweep
 
     private void ScoreSweep(
-        PartingMeshSweep sweep, MouldMesh mould, BodyMesh body, PartingLine line,
+        PartingMeshSweep sweep, MouldMesh mould, BodyMesh body, PartingLine line, IReadOnlyList<PartingBand> bands,
         global::GeometryEngine.Core.Geometry.ISpatialIndex bodyIndex,
         global::GeometryEngine.Core.Geometry.ISpatialIndex mouldIndex,
         Dictionary<string, object?> result, List<Tile> tiles, string? directory, string id)
@@ -618,18 +703,66 @@ public class PartingScorecard
         result["steep"] = SteepRegions(flange, inMould, linePoints, lineTangents, axis);
 
         // ---------------------------------------------------------------- seal
-        var seal = _sut.InspectFlangeSeal(surface, body, line, resolved);
-        result["seal"] = seal.IsFailure
-            ? "unknown: " + seal.Error.Description
-            : (object)new Dictionary<string, object?>
+        // A height field has no inner edge to inspect: it carries on through the body to the far side.
+        // A bridge across the parting, which is what a breached seal leaves, is a mould that did not
+        // come apart, and the piece count below catches that.
+        if (sweep == PartingMeshSweep.HeightField)
+        {
+            result["seal"] = new Dictionary<string, object?>
             {
-                ["rimPoints"] = seal.Value.Count,
-                ["breached"] = seal.Value.Count(p => !p.IsSealed),
-                ["worstOutsideMm"] = R(seal.Value.Count == 0 ? 0.0 : Math.Max(0.0, seal.Value.Max(p => p.SignedDistance))),
-                // The inspection finds the rim by the line's footprint, and the bisector has no rim of
-                // that kind - see PartingSplitViewModel, which does not show it for that sweep either.
-                ["applies"] = sweep != PartingMeshSweep.SkinBisector,
+                ["rimPoints"] = 0, ["breached"] = 0, ["worstOutsideMm"] = 0.0, ["applies"] = false,
             };
+        }
+        else
+        {
+            var seal = _sut.InspectFlangeSeal(surface, body, line, resolved);
+            result["seal"] = seal.IsFailure
+                ? "unknown: " + seal.Error.Description
+                : (object)new Dictionary<string, object?>
+                {
+                    ["rimPoints"] = seal.Value.Count,
+                    ["breached"] = seal.Value.Count(p => !p.IsSealed),
+                    ["worstOutsideMm"] = R(seal.Value.Count == 0 ? 0.0 : Math.Max(0.0, seal.Value.Max(p => p.SignedDistance))),
+                    // The inspection finds the rim by the line's footprint, and the bisector has no rim of
+                    // that kind - see PartingSplitViewModel, which does not show it for that sweep either.
+                    ["applies"] = sweep != PartingMeshSweep.SkinBisector,
+                };
+        }
+
+        // ---------------------------------------------------------------- where it really parts
+        // Only a height field can part the body anywhere but on the line it was given: every other
+        // flange starts at the line. So this is asked of that sweep alone.
+        IReadOnlyList<(Vector3 P, Vector3 Q)> realised = [];
+        if (sweep == PartingMeshSweep.HeightField)
+        {
+            var grid = HeightFieldParting.Read(surface, axis).Value;
+            realised = HeightFieldParting.RealisedLine(grid, body.Mesh);
+            result["realisedLine"] = RealisedLine(realised, line, bands);
+            result["recipe"] = new Dictionary<string, object?>
+            {
+                ["cellMm"] = R(grid.Cell), ["maxSlopeDeg"] = resolved.HeightFieldMaxSlopeDeg,
+                ["holdLine"] = resolved.HeightFieldHoldLine,
+                ["lineToleranceMm"] = resolved.HeightFieldLineToleranceMm,
+                ["grid"] = new[] { grid.Nu, grid.Nv },
+            };
+
+            // The axis this sweep was built on, which need not be the one the line table was scored
+            // against, and what the line looks like along it: what no height field through the line on
+            // this axis can do better than.
+            var along = PartingAxisFit.Score(line, axis);
+            result["axis"] = new Dictionary<string, object?>
+            {
+                ["direction"] = new[] { R(axis.X), R(axis.Y), R(axis.Z) },
+                ["chosenFor"] = HeightFieldAxis switch { "field" => "a height field", "loft" => "the loft", _ => "the line's plane" },
+                ["offFittedDeg"] = R1(along.TiltDeg),
+                ["footprintCrossings"] = along.FootprintCrossings,
+                ["footprintOverlaps"] = along.FootprintOverlaps,
+                ["steepLengthMm"] = R1(along.SteepLengthMm),
+                ["steepestClimbDeg"] = R1(along.SteepestClimbDeg),
+                ["heightRangeMm"] = R1(along.HeightRangeMm),
+                ["leastUndercut"] = LeastUndercut(body.Mesh, axis),
+            };
+        }
 
         // ---------------------------------------------------------------- cutter
         clock.Restart();
@@ -654,14 +787,37 @@ public class PartingScorecard
         };
 
         // ---------------------------------------------------------------- the cut, as the app commits it
-        var first = _engine.Booleans.Subtract(mould.Mesh, cutter);
-        if (first.IsFailure)
+        IReadOnlyList<IMesh> components;
+        if (sweep == PartingMeshSweep.HeightField)
         {
-            result["outcome"] = "subtract failed: " + first.Error.Description;
-            return;
+            // Each half straight from a boolean against its own tool. The cutter above is the kerf
+            // between the two tools' faces, so the volume and unchanged-surface gates below read the
+            // same for this cut as for one made by subtracting.
+            var halves = _sut.SplitMouldByHalfSpaces(mould, surface, resolved);
+            if (halves.IsFailure)
+            {
+                result["outcome"] = "half-space cut failed: " + halves.Error.Description;
+                return;
+            }
+
+            components =
+            [
+                .. _engine.Evaluators.SeparateComponents(halves.Value.Positive).Value,
+                .. _engine.Evaluators.SeparateComponents(halves.Value.Negative).Value,
+            ];
+        }
+        else
+        {
+            var first = _engine.Booleans.Subtract(mould.Mesh, cutter);
+            if (first.IsFailure)
+            {
+                result["outcome"] = "subtract failed: " + first.Error.Description;
+                return;
+            }
+
+            components = _engine.Evaluators.SeparateComponents(first.Value).Value;
         }
 
-        IReadOnlyList<IMesh> components = _engine.Evaluators.SeparateComponents(first.Value).Value;
         int specksFirst = components.Count(PartingPieces.IsSpeck);
         int firstComponents = components.Count;
 
@@ -672,7 +828,7 @@ public class PartingScorecard
 
         // CutMould's own correction, run only where it would run: specks beside two real pieces.
         int specksFinal = specksFirst;
-        if (specksFirst > 0 && PartingPieces.Substantial(components).Count >= 2)
+        if (sweep != PartingMeshSweep.HeightField && specksFirst > 0 && PartingPieces.Substantial(components).Count >= 2)
         {
             var cleared = _sut.CutClear(mould, surface, body, resolved);
             if (cleared.IsSuccess)
@@ -744,6 +900,9 @@ public class PartingScorecard
             result["pullApart"] = new Dictionary<string, object?> { ["passes"] = false, ["reason"] = "fewer than two pieces" };
         }
 
+        // ---------------------------------------------------------------- what each half is left holding
+        result["cavityUndercut"] = CavityUndercut(body.Mesh, pieces, axis);
+
         // ---------------------------------------------------------------- any other way out
         // The axis is fitted to the line, and nothing says it is the best direction to part along. If
         // every mating face can be seen from some other direction, the flange is sound and the axis is
@@ -793,6 +952,7 @@ public class PartingScorecard
             var camera = Camera.Fit(mould.Mesh, view, TileSize, TileSize);
             var raster = MeshRasterizer.Render(surface, camera, TileSize, TileSize, Options, Colour);
             foreach (var loop in line.Loops) MeshRasterizer.DrawPolyline(raster, camera, loop, true, LineColour, Options);
+            foreach (var (p, q) in realised) MeshRasterizer.DrawPolyline(raster, camera, [p, q], false, Realised, Options);
             tiles.Add(new Tile($"{sweep}: {view.Name}", raster, note));
             note = "";
         }
@@ -874,6 +1034,267 @@ public class PartingScorecard
             $"{id} / {sweep}: where the halves do not part along the axis",
             [("flat", Flat), ("45 deg", Warm), ("past 45 deg", Steep), ("turned over / doubled over / overlap when pulled", Fold),
              ("inside the body", SealStrip), ("parting line", LineColour)]);
+    }
+
+    /// <summary>
+    /// How far the line the body is really parted on sits from the line that was traced, a length of it
+    /// at a time: the distance of each stretch from the traced line, and how much of it has left the rim
+    /// wall the line was traced in.
+    ///
+    /// <para>
+    /// A stretch is outside the wall when it is further from the wall's two creases together than they
+    /// are from each other there, by more than a sixth and a fifth of a millimetre: between the creases
+    /// the two distances add up to the wall's width, and past either one they add up to more.
+    /// </para>
+    /// </summary>
+    private static Dictionary<string, object?> RealisedLine(
+        IReadOnlyList<(Vector3 P, Vector3 Q)> realised, PartingLine line, IReadOnlyList<PartingBand> bands)
+    {
+        var traced = line.Loops
+            .SelectMany(l => Enumerable.Range(0, l.Count).Select(i => (P: l[i], Q: l[(i + 1) % l.Count])))
+            .ToArray();
+        double tracedLength = traced.Sum(t => t.P.DistanceTo(t.Q));
+
+        var lengths = new double[realised.Count];
+        var away = new double[realised.Count];
+        var outside = new bool[realised.Count];
+        Parallel.For(0, realised.Count, i =>
+        {
+            var (p, q) = realised[i];
+            var mid = (p + q) * 0.5;
+            lengths[i] = p.DistanceTo(q);
+
+            double nearest = double.MaxValue;
+            foreach (var (a, b) in traced) nearest = Math.Min(nearest, SegmentDistance(mid, a, b));
+            away[i] = nearest;
+
+            outside[i] = bands.Count > 0 && !WithinRimWall(mid, bands);
+        });
+
+        // The traced line by the same test. It was centred in the wall, so whatever of it this calls
+        // outside is the test and the bands, not the surface: the figure to read the realised one against.
+        double tracedOutside = bands.Count == 0
+            ? 0.0
+            : traced.Where(t => !WithinRimWall((t.P + t.Q) * 0.5, bands)).Sum(t => t.P.DistanceTo(t.Q));
+
+        double length = lengths.Sum();
+        var order = Enumerable.Range(0, realised.Count).OrderBy(i => away[i]).ToArray();
+        double Percentile(double share)
+        {
+            double seen = 0.0;
+            foreach (int i in order)
+            {
+                seen += lengths[i];
+                if (seen >= share * length) return away[i];
+            }
+
+            return order.Length == 0 ? 0.0 : away[order[^1]];
+        }
+
+        double Past(double mm) => length <= 0.0 ? 0.0 : 100.0 * Enumerable.Range(0, realised.Count).Where(i => away[i] > mm).Sum(i => lengths[i]) / length;
+
+        return new Dictionary<string, object?>
+        {
+            ["lengthMm"] = R1(length),
+            ["tracedLengthMm"] = R1(tracedLength),
+            ["meanOffMm"] = R(length <= 0.0 ? 0.0 : Enumerable.Range(0, realised.Count).Sum(i => lengths[i] * away[i]) / length),
+            ["p90OffMm"] = R(Percentile(0.9)),
+            ["maxOffMm"] = R(realised.Count == 0 ? 0.0 : away.Max()),
+            ["pctPast1Mm"] = R1(Past(1.0)),
+            ["pctPast3Mm"] = R1(Past(3.0)),
+            ["pctOutsideRimWall"] = bands.Count == 0 || length <= 0.0
+                ? null
+                : R1(100.0 * Enumerable.Range(0, realised.Count).Where(i => outside[i]).Sum(i => lengths[i]) / length),
+            ["pctOfTracedOutsideRimWall"] = bands.Count == 0 || tracedLength <= 0.0 ? null : R1(100.0 * tracedOutside / tracedLength),
+        };
+    }
+
+    private static bool WithinRimWall(Vector3 at, IReadOnlyList<PartingBand> bands)
+    {
+        foreach (var band in bands)
+        {
+            var first = PartingBand.Closest(at, band.First);
+            var second = PartingBand.Closest(at, band.Second);
+            if (first.Distance + second.Distance <= (1.15 * first.Point.DistanceTo(second.Point)) + 0.2) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>How far past edge-on a face of the body has to be before it counts as held: ten degrees.</summary>
+    private static readonly double HeldCos = Math.Sin(10.0 * Math.PI / 180.0);
+
+    /// <summary>
+    /// How much of the body's own skin each half is left holding the wrong way round: skin facing down
+    /// the axis in the half that lifts off up it, and skin facing up in the half that comes away down.
+    /// That is cavity the cast has to be flexed out of, whatever the flange does.
+    ///
+    /// <para>
+    /// Each face of the body goes to the half whose surface it lies on. A face counts once it leans
+    /// more than <see cref="AgainstCos"/> past edge-on, and again, separately, past ten degrees, since a
+    /// wall a degree past vertical and a ledge are not the same trouble.
+    /// </para>
+    /// </summary>
+    private Dictionary<string, object?> CavityUndercut(IMesh body, IReadOnlyList<IMesh> pieces, Vector3 axis)
+    {
+        if (pieces.Count != 2) return new Dictionary<string, object?> { ["measured"] = false };
+
+        var vs = body.Vertices;
+        var ts = body.Triangles;
+        int faces = ts.Length / 3;
+        var centres = ImmutableArray.CreateBuilder<Vector3>(faces);
+        var area = new double[faces];
+        var cos = new double[faces];
+        for (int f = 0; f < faces; f++)
+        {
+            Vector3 a = vs[ts[3 * f]], b = vs[ts[(3 * f) + 1]], c = vs[ts[(3 * f) + 2]];
+            centres.Add((a + b + c) / 3.0);
+            var cross = (b - a).Cross(c - a);
+            double length = cross.Length;
+            area[f] = 0.5 * length;
+            cos[f] = length < 1e-12 ? 0.0 : cross.Dot(axis) / length;
+        }
+
+        var all = centres.MoveToImmutable();
+        var distance = new double[2][];
+        var height = new double[2];
+        for (int k = 0; k < 2; k++)
+        {
+            using var index = _engine.Spatial.BuildIndex(pieces[k]).Value;
+            distance[k] = index.SignedDistances(all).ToArray();
+            height[k] = pieces[k].Vertices.Average(p => p.Dot(axis));
+        }
+
+        int upper = height[0] >= height[1] ? 0 : 1;
+        double total = 0.0, upperHeld = 0.0, lowerHeld = 0.0, upperLedge = 0.0, lowerLedge = 0.0, upperArea = 0.0;
+        for (int f = 0; f < faces; f++)
+        {
+            total += area[f];
+            bool inUpper = Math.Abs(distance[upper][f]) <= Math.Abs(distance[1 - upper][f]);
+            if (inUpper) upperArea += area[f];
+
+            double against = inUpper ? -cos[f] : cos[f];
+            if (against > AgainstCos) { if (inUpper) upperHeld += area[f]; else lowerHeld += area[f]; }
+            if (against > HeldCos) { if (inUpper) upperLedge += area[f]; else lowerLedge += area[f]; }
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["measured"] = true,
+            ["bodyAreaMm2"] = R1(total),
+            ["pctOfBodyInUpperHalf"] = R1(100.0 * upperArea / total),
+            ["upperHalfMm2"] = R1(upperHeld),
+            ["lowerHalfMm2"] = R1(lowerHeld),
+            ["pctOfBody"] = R1(100.0 * (upperHeld + lowerHeld) / total),
+            ["past10DegMm2"] = R1(upperLedge + lowerLedge),
+            ["pctOfBodyPast10Deg"] = R1(100.0 * (upperLedge + lowerLedge) / total),
+        };
+    }
+
+    /// <summary>
+    /// The least of its own skin the body can be left holding the wrong way round by any surface that is
+    /// a height field over the axis - so what no flange, however good, can take off the figure above.
+    ///
+    /// <para>
+    /// Along each line parallel to the axis the body's skin is crossed some number of times, facing up
+    /// or down at each. A height field puts everything on that line under one height in the lower half
+    /// and everything over it in the upper, so skin facing up below that height, and skin facing down
+    /// above it, is held. The least over every height is what that line costs; a body that is itself a
+    /// height field both ways costs nothing. Summed over a millimetre grid of such lines, each crossing
+    /// counted at the area of skin it stands for.
+    /// </para>
+    /// </summary>
+    private static Dictionary<string, object?> LeastUndercut(IMesh body, Vector3 axis)
+    {
+        const double cell = 1.0;
+        var (u, v) = Frame(axis);
+        var vs = body.Vertices;
+        var ts = body.Triangles;
+
+        double minU = double.MaxValue, minV = double.MaxValue, maxU = double.MinValue, maxV = double.MinValue;
+        foreach (var p in vs)
+        {
+            minU = Math.Min(minU, p.Dot(u)); maxU = Math.Max(maxU, p.Dot(u));
+            minV = Math.Min(minV, p.Dot(v)); maxV = Math.Max(maxV, p.Dot(v));
+        }
+
+        // Lines through cell centres, nudged off the grid so none runs exactly along an edge.
+        double u0 = minU + 0.4137 * cell, v0 = minV + 0.5871 * cell;
+        int nu = Math.Max(1, (int)Math.Ceiling((maxU - minU) / cell)), nv = Math.Max(1, (int)Math.Ceiling((maxV - minV) / cell));
+        var crossings = new List<(double Z, double Cos)>?[nu * nv];
+
+        double total = 0.0;
+        for (int f = 0; f + 2 < ts.Length; f += 3)
+        {
+            Vector3 a = vs[ts[f]], b = vs[ts[f + 1]], c = vs[ts[f + 2]];
+            var cross = (b - a).Cross(c - a);
+            double length = cross.Length;
+            total += 0.5 * length;
+            if (length < 1e-12) continue;
+
+            double cos = cross.Dot(axis) / length;
+            if (Math.Abs(cos) < 1e-6) continue;
+
+            double au = a.Dot(u), av = a.Dot(v), bu = b.Dot(u), bv = b.Dot(v), cu = c.Dot(u), cv = c.Dot(v);
+            double det = ((bu - au) * (cv - av)) - ((cu - au) * (bv - av));
+            if (Math.Abs(det) < 1e-12) continue;
+
+            int i0 = Math.Max(0, (int)Math.Ceiling((Math.Min(au, Math.Min(bu, cu)) - u0) / cell));
+            int i1 = Math.Min(nu - 1, (int)Math.Floor((Math.Max(au, Math.Max(bu, cu)) - u0) / cell));
+            int j0 = Math.Max(0, (int)Math.Ceiling((Math.Min(av, Math.Min(bv, cv)) - v0) / cell));
+            int j1 = Math.Min(nv - 1, (int)Math.Floor((Math.Max(av, Math.Max(bv, cv)) - v0) / cell));
+            for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                {
+                    double pu = u0 + (i * cell), pv = v0 + (j * cell);
+                    double s = (((pu - au) * (cv - av)) - ((cu - au) * (pv - av))) / det;
+                    double t = (((bu - au) * (pv - av)) - ((pu - au) * (bv - av))) / det;
+                    if (s < 0.0 || t < 0.0 || s + t > 1.0) continue;
+
+                    double z = a.Dot(axis) + (s * (b - a).Dot(axis)) + (t * (c - a).Dot(axis));
+                    (crossings[(j * nu) + i] ??= new List<(double, double)>(4)).Add((z, cos));
+                }
+        }
+
+        double held = 0.0, ledge = 0.0;
+        int lines = 0, awkward = 0;
+        foreach (var column in crossings)
+        {
+            if (column is null) continue;
+            lines++;
+            column.Sort((x, y) => x.Z.CompareTo(y.Z));
+
+            // The parting height sits in one of the gaps between crossings. Start under all of them:
+            // every down-facing crossing is then above it and held. Move up a crossing at a time.
+            double Cost(double floor)
+            {
+                double best, now = column.Where(x => x.Cos < -floor).Sum(x => cell * cell / Math.Abs(x.Cos));
+                best = now;
+                foreach (var (_, cos) in column)
+                {
+                    if (cos < -floor) now -= cell * cell / Math.Abs(cos);
+                    else if (cos > floor) now += cell * cell / Math.Abs(cos);
+                    best = Math.Min(best, now);
+                }
+
+                return best;
+            }
+
+            double least = Cost(AgainstCos);
+            held += least;
+            ledge += Cost(HeldCos);
+            if (least > 0.0) awkward++;
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["bodyAreaMm2"] = R1(total),
+            ["leastHeldMm2"] = R1(held),
+            ["pctOfBody"] = R1(100.0 * held / total),
+            ["leastHeldPast10DegMm2"] = R1(ledge),
+            ["pctOfBodyPast10Deg"] = R1(100.0 * ledge / total),
+            ["pctOfFootprintThatCosts"] = lines == 0 ? 0.0 : R1(100.0 * awkward / lines),
+        };
     }
 
     /// <summary>
@@ -1304,6 +1725,7 @@ public class PartingScorecard
     private static readonly Rgb Dim = new(70, 72, 80);
     private static readonly Rgb CreaseA = new(255, 170, 60);
     private static readonly Rgb CreaseB = new(255, 230, 90);
+    private static readonly Rgb Realised = new(255, 255, 255);
 
     private static Rgb Ramp(double slope) =>
         slope > SteepDeg ? Steep : Rgb.Lerp(Flat, Warm, Math.Clamp(slope / SteepDeg, 0.0, 1.0));
@@ -1380,6 +1802,90 @@ public class PartingScorecard
         ContactSheet.Save(path, tiles, 4, TileSize, Options.Background,
             $"{id}: parting line (redder = sharper turn, full red at {fullScale:F0} deg)",
             [("parting line", LineColour), ("sharp turn", Steep), ("rim crease", CreaseA), ("other crease", CreaseB), ("marked point", Fold)]);
+    }
+
+    /// <summary>
+    /// The line against the axis it is swept across, red where it climbs past the print limit: down
+    /// the axis in force and down the line's own best-fit normal, for the footprint each gives; from
+    /// two sides across the axis, where a climb shows as one; and close on the steepest stretch.
+    /// What is red here no surface through this line on this axis can be flatter than.
+    /// </summary>
+    private void DrawAxis(string path, string id, IMesh body, PartingLine line, Vector3 axis)
+    {
+        var fitted = PartingAxisFit.FittedNormal(line.Loops[0]);
+        if (fitted == Vector3.Zero) return;
+        if (fitted.Dot(axis) < 0) fitted = -fitted;
+
+        var along = PartingAxisFit.Score(line, axis, SteepDeg);
+        var alongFitted = PartingAxisFit.Score(line, fitted, SteepDeg);
+        var (u, v) = Frame(axis);
+        var tiles = new List<Tile>();
+
+        static double Climb(Vector3 from, Vector3 to, Vector3 against)
+        {
+            var step = to - from;
+            return step.Length < 1e-9 ? 0.0 : Math.Asin(Math.Min(1.0, Math.Abs(step.Normalize().Dot(against)))) * 180.0 / Math.PI;
+        }
+
+        void Paint(Raster raster, Camera camera, Vector3 against)
+        {
+            foreach (var loop in line.Loops)
+            {
+                int count = loop.Count;
+                MeshRasterizer.DrawPolyline(raster, camera, loop, true,
+                    i => Climb(loop[i], loop[(i + 1) % count], against) > SteepDeg ? Steep : LineColour, Options);
+            }
+        }
+
+        void Whole(string name, Vector3 look, Vector3 against, string note)
+        {
+            var camera = Camera.Fit(body, new View(name, look), TileSize, TileSize);
+            var raster = MeshRasterizer.Render(body, camera, TileSize, TileSize, Options);
+            Paint(raster, camera, against);
+            tiles.Add(new Tile(name, raster, note));
+        }
+
+        string Note(PartingAxisScore s) =>
+            $"{s.FootprintCrossings + s.FootprintOverlaps} cross, {s.BackSteps} back, {s.SteepLengthMm:F0} mm steep";
+
+        Whole("down the axis", -axis, axis, Note(along));
+        Whole("down the fitted normal", -fitted, fitted, Note(alongFitted));
+        Whole("across the axis", u, axis, $"range {along.HeightRangeMm:F0} mm");
+        Whole("across, quarter turn", v, axis, $"steepest {along.SteepestClimbDeg:F0} deg");
+
+        // The steepest stretch, from outside the body and square to the axis, so its climb is in the picture.
+        var steepest = (Climb: -1.0, At: line.Loops[0][0], Centre: Vector3.Zero);
+        foreach (var loop in line.Loops)
+        {
+            var centre = Vector3.Zero;
+            foreach (var p in loop) centre += p;
+            centre /= loop.Count;
+
+            for (int i = 0; i < loop.Count; i++)
+            {
+                double climb = Climb(loop[i], loop[(i + 1) % loop.Count], axis);
+                if (climb > steepest.Climb) steepest = (climb, (loop[i] + loop[(i + 1) % loop.Count]) * 0.5, centre);
+            }
+        }
+
+        var outward = steepest.At - steepest.Centre;
+        outward -= axis * outward.Dot(axis);
+        if (outward.LengthSquared > 1e-9)
+        {
+            foreach (var (name, look) in new[] { ("steepest climb, from outside", -outward.Normalize()), ("steepest climb, down axis", -axis) })
+            {
+                var camera = Camera.Focus(body, new View(name, look), steepest.At, 14.0, TileSize, TileSize);
+                var raster = MeshRasterizer.Render(body, camera, TileSize, TileSize, Options);
+                Paint(raster, camera, axis);
+                MeshRasterizer.DrawMarker(raster, camera, steepest.At, Fold, Options, 5);
+                tiles.Add(new Tile(name, raster, $"{steepest.Climb:F0} deg"));
+            }
+        }
+
+        ContactSheet.Save(path, tiles, 3, TileSize, Options.Background,
+            $"{id}: line against its axis, {along.TiltDeg:F1} deg off fitted. Red past {SteepDeg:F0} deg: " +
+            $"{along.SteepLengthMm:F0} mm ({alongFitted.SteepLengthMm:F0} mm on fitted)",
+            [("parting line", LineColour), ("climbing past the limit", Steep), ("marked point", Fold)]);
     }
 
     /// <summary>The pieces as one mesh, each pushed away from the others' middle along the axis.</summary>
