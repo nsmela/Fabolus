@@ -25,6 +25,9 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// box round the body the mould is built round (the body as smoothed and turned, not the mesh it was
 /// imported as), and never less than 2.5 mm. A wall is thin or thick for the size of the mould it is
 /// on, so this is the form that means the same on a small body as on a large one.</item>
+/// <item><c>"5%+8"</c>: that share and so many millimetres more. One share of the longest side does
+/// not suit a small body and a large one alike: what looks thick enough on each is nearer a fixed
+/// thickness plus a share.</item>
 /// <item><c>"&lt;wall&gt;,&lt;base&gt;"</c>: millimetres; the base is used for the top as well.</item>
 /// </list>
 ///
@@ -44,26 +47,33 @@ public partial class PartingScorecard
     /// <summary>A wall asked for as a share of the body is never thinner than this, which is the app's own default wall.</summary>
     private const double LeastWallOfAShareMm = 2.5;
 
-    /// <summary>A wall asked for: a share of the body's longest side, or millimetres.</summary>
-    private sealed record WallAsk(string Text, double? Percent, double WallMm, double BaseMm);
+    /// <summary>A wall asked for: a share of the body's longest side with or without millimetres added, or millimetres alone.</summary>
+    private sealed record WallAsk(string Text, double? Percent, double PlusMm, double WallMm, double BaseMm);
 
     /// <summary>A mould to work on, and everything a report has to say about how it was come by.</summary>
     private sealed record BuiltMould(
         MouldMesh Mould, MeshRecord Record, MouldDefinition Definition, bool Rebuilt,
-        double WallMm, double? Percent, double BodyLongestMm, Vector3 Size,
+        double WallMm, double? Percent, double PlusMm, bool Raised, double BodyLongestMm, Vector3 Size,
         Dictionary<string, object?> About, string Label);
 
-    /// <summary>Reads a wall: <c>5%</c>, <c>5,5</c>, or nothing (or <c>saved</c>) for the mould as saved. Anything else is an error, not a default.</summary>
+    /// <summary>Reads a wall: <c>5%</c>, <c>5%+8</c>, <c>5,5</c>, or nothing (or <c>saved</c>) for the mould as saved. Anything else is an error, not a default.</summary>
     private static WallAsk? ParseWall(string? text)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Trim().Equals("saved", StringComparison.OrdinalIgnoreCase)) return null;
 
         text = text.Trim();
-        if (text.EndsWith('%'))
+        int sign = text.IndexOf('%');
+        if (sign >= 0)
         {
-            if (double.TryParse(text[..^1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent)
-                && percent > 0.0 && percent <= 50.0)
-                return new WallAsk(text, percent, double.NaN, double.NaN);
+            // A share, and after it nothing or "+<millimetres>".
+            string rest = text[(sign + 1)..].Trim();
+            double plus = 0.0;
+            bool restReads = rest.Length == 0
+                || (rest.StartsWith('+') && double.TryParse(rest[1..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out plus) && plus >= 0.0);
+            if (restReads
+                && double.TryParse(text[..sign].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent)
+                && percent >= 0.0 && percent <= 100.0 && (percent > 0.0 || plus > 0.0))
+                return new WallAsk(text, percent, plus, double.NaN, double.NaN);
         }
         else
         {
@@ -72,11 +82,11 @@ public partial class PartingScorecard
                 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double wall)
                 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double @base)
                 && wall > 0.0 && @base > 0.0)
-                return new WallAsk(text, null, wall, @base);
+                return new WallAsk(text, null, 0.0, wall, @base);
         }
 
         throw new ArgumentException(
-            $"{WallVariable} must be a share of the body's longest side such as \"5%\", or \"<wall>,<base>\" in millimetres such as \"5,5\"; it is \"{text}\".");
+            $"{WallVariable} must be a share of the body's longest side such as \"5%\", a share and millimetres such as \"5%+8\", or \"<wall>,<base>\" in millimetres such as \"5,5\"; it is \"{text}\".");
     }
 
     private static (Vector3 Min, Vector3 Max) BoundsOf(IMesh mesh)
@@ -154,17 +164,21 @@ public partial class PartingScorecard
             Sizes(definition, saved.Mesh);
             var (min, max) = BoundsOf(saved.Mesh);
             double savedWall = Offsets(definition)["wallMm"] is double w ? w : double.NaN;
-            return new BuiltMould(saved, record, definition, false, savedWall, null, bodyLongest, max - min, about, Label(definition, null, bodyLongest, rebuilt: false));
+            return new BuiltMould(saved, record, definition, false, savedWall, null, 0.0, false, bodyLongest, max - min, about, Label(definition, null, bodyLongest, rebuilt: false));
         }
 
         double wall = ask.WallMm, @base = ask.BaseMm;
+        bool raised = false;
         if (ask.Percent is { } percent)
         {
-            double share = bodyLongest * percent / 100.0;
-// To a hundredth of a millimetre, so the wall a label gives is the wall that was built.
+            double share = (bodyLongest * percent / 100.0) + ask.PlusMm;
+            raised = share < LeastWallOfAShareMm;
+
+            // To a hundredth of a millimetre, so the wall a label gives is the wall that was built.
             wall = @base = Math.Round(Math.Max(LeastWallOfAShareMm, share), 2);
             about["percentAsked"] = percent;
-            about["raisedToTheLeastWall"] = share < LeastWallOfAShareMm;
+            about["plusMmAsked"] = ask.PlusMm;
+            about["raisedToTheLeastWall"] = raised;
         }
 
         MouldDefinition resized = definition switch
@@ -197,8 +211,8 @@ public partial class PartingScorecard
         Sizes(resized, built.Value);
         var (builtMin, builtMax) = BoundsOf(built.Value);
         return new BuiltMould(
-            mould.Value, rebuiltRecord, resized, true, wall, ask.Percent, bodyLongest, builtMax - builtMin, about,
-            Label(resized, ask.Percent, bodyLongest, rebuilt: true));
+            mould.Value, rebuiltRecord, resized, true, wall, ask.Percent, ask.PlusMm, raised, bodyLongest, builtMax - builtMin, about,
+            Label(resized, ask, bodyLongest, rebuilt: true));
     }
 
     /// <summary>
@@ -228,14 +242,17 @@ public partial class PartingScorecard
     /// of the body's longest side (the share asked for, or the one the millimetres come to), and
     /// whether it is the saved mould.
     /// </summary>
-    private static string Label(MouldDefinition definition, double? percentAsked, double bodyLongestMm, bool rebuilt)
+    private static string Label(MouldDefinition definition, WallAsk? ask, double bodyLongestMm, bool rebuilt)
     {
         var offsets = Offsets(definition);
         string Mm(string key) => offsets[key] is double value ? value.ToString("0.##", CultureInfo.InvariantCulture) : "-";
         string how = rebuilt ? "rebuilt" : "as saved";
 
-        if (percentAsked is { } percent)
-            return string.Create(CultureInfo.InvariantCulture, $"wall {percent:0.##}% of the body = {Mm("wallMm")} mm, {how}");
+        if (ask?.Percent is { } percent)
+        {
+            string plus = ask.PlusMm > 0.0 ? string.Create(CultureInfo.InvariantCulture, $" + {ask.PlusMm:0.##} mm") : "";
+            return string.Create(CultureInfo.InvariantCulture, $"wall {percent:0.##}% of the body{plus} = {Mm("wallMm")} mm, {how}");
+        }
 
         string walls = Mm("baseMm") == Mm("topMm") ? $"wall {Mm("wallMm")}, base {Mm("baseMm")}" : $"wall {Mm("wallMm")}, base {Mm("baseMm")}, top {Mm("topMm")}";
         string share = offsets["wallMm"] is double wall && bodyLongestMm > 0.0

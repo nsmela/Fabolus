@@ -125,6 +125,9 @@ public partial class PartingScorecard
     /// <summary>The mould's two flat ends, the planes of its least and greatest z: what a half is stood on.</summary>
     private (double Min, double Max) _mouldEnds;
 
+    /// <summary>+1 where the uncut mould is wound so its faces' normals point out of it, −1 where they point in.</summary>
+    private double _mouldOutward = 1.0;
+
     // ==================================================================== line noise
 
     /// <summary>How noisy one line is. Lengths in mm, turning in degrees over the whole line.</summary>
@@ -463,6 +466,10 @@ public partial class PartingScorecard
         public Vector3? Thinnest { get; set; }
         public Dictionary<string, object?>? Section { get; set; }
         public Dictionary<string, object?>? Stand { get; set; }
+        public Dictionary<string, object?>? Exit { get; set; }
+
+        /// <summary>The pieces of the exit curve where this half ends in an edge under 45°.</summary>
+        public List<SharpEdge> Sharp { get; set; } = [];
         public (double AreaMm2, double MedianMm, Vector3 At)? WorstPatch { get; set; }
         public (double LocalRmsMm, Vector3 At)? Roughest { get; set; }
         public (double Mm, Vector3 At, string What)? WorstEdge { get; set; }
@@ -471,6 +478,7 @@ public partial class PartingScorecard
         public List<(Vector3 At, double PerimeterMm)> Holes { get; } = [];
         public List<(List<Vector3> Points, bool Closed)> CavityEdge { get; set; } = [];
         public string Note { get; set; } = "";
+        public string EdgeNote { get; set; } = "";
 
         public void Dispose() => Index.Dispose();
     }
@@ -552,6 +560,7 @@ public partial class PartingScorecard
         else
         {
             var toMould = mouldIndex.SignedDistances(all);
+            double mouldOutward = _mouldOutward;
             Parallel.For(0, faces, f =>
             {
                 if (Math.Abs(toMould[f]) > OnMouldMm)
@@ -561,6 +570,16 @@ public partial class PartingScorecard
                 }
 
                 var on = mouldIndex.ClosestPoint(all[f]);
+
+                // Where the mating face runs out of the mould at a shallow angle the half ends in a
+                // feather, and the back of the feather comes within a hundredth of the mould's own
+                // face. It faces the other way, which is how it is told from that face.
+                if (on.HasValue && (on.Value.Normal * mouldOutward).Dot(normal[f]) < 0.0)
+                {
+                    kind[f] = Cut;
+                    return;
+                }
+
                 kind[f] = on.HasValue && on.Value.Triangle >= 0 && on.Value.Triangle < mouldKind.Length
                     ? mouldKind[on.Value.Triangle]
                     : Outer;
@@ -1652,6 +1671,7 @@ public partial class PartingScorecard
         using var own = Survey("mould", mould.Mesh, bodyIndex, null);
         _mouldKind = own.Kind;
         _mouldEnds = (mould.Mesh.Vertices.Min(p => p.Z), mould.Mesh.Vertices.Max(p => p.Z));
+        _mouldOutward = OutwardOf(mould.Mesh);
         MeasureThickness(own);
         double total = own.TotalArea, under1 = 0.0, under2 = 0.0;
         for (int i = 0; i < own.Point.Length; i++)
@@ -1712,6 +1732,9 @@ public partial class PartingScorecard
                 MeasureThickness(half);
                 MeasureRoughness(half, axis);
                 var edges = EdgesOf(half);
+                var (exit, sharp) = ExitOf(half.Mesh, half.Kind);
+                half.Exit = exit;
+                half.Sharp = sharp;
 
                 var card = new Dictionary<string, object?>
                 {
@@ -1726,9 +1749,11 @@ public partial class PartingScorecard
                     ["cavityEdge"] = CavityEdgeCard(half, edges, line),
                     ["land"] = LandCard(half, edges, line),
                     ["holes"] = HolesCard(half, edges),
+                    ["exit"] = exit,
                 };
                 cards.Add(card);
                 half.Note = NoteOf(card);
+                half.EdgeNote = EdgeNoteOf(card);
                 half.Section = (Dictionary<string, object?>)card["section"]!;
                 half.Stand = (Dictionary<string, object?>)card["standUp"]!;
             }
@@ -1738,6 +1763,14 @@ public partial class PartingScorecard
                 ["measured"] = true,
                 ["halves"] = cards,
                 ["curving"] = CurvingCard(surveyed, line, axis),
+
+                // A mould is carried straight up z. Where the halves do not pull apart square to
+                // that, the mating face runs at a slant through the block and each half is a wedge.
+                ["wedge"] = new Dictionary<string, object?>
+                {
+                    ["pullOffSquareDeg"] = R1(Math.Asin(Math.Clamp(Math.Abs(axis.Normalize().Z), 0.0, 1.0)) * 180.0 / Math.PI),
+                    ["thinEndOverThickEnd"] = cards.Select(c => ((Dictionary<string, object?>)c["standUp"]!)["thinEndOverThickEnd"]).ToArray(),
+                },
             };
 
             if (draw)
@@ -1760,7 +1793,7 @@ public partial class PartingScorecard
         }
     }
 
-    /// <summary>The line under a half's picture: the three figures a glance should be checked against.</summary>
+    /// <summary>The line under a half's picture from its mating side: the figures of the face a glance should be checked against.</summary>
     private static string NoteOf(Dictionary<string, object?> card)
     {
         var rough = (Dictionary<string, object?>)card["roughness"]!;
@@ -1768,12 +1801,18 @@ public partial class PartingScorecard
         var land = (Dictionary<string, object?>)card["land"]!;
         var edge = (Dictionary<string, object?>)card["cavityEdge"]!;
         var section = (Dictionary<string, object?>)card["section"]!;
-        var stand = (Dictionary<string, object?>)card["standUp"]!;
         int holes = card["holes"] is Dictionary<string, object?> h && h["count"] is int count ? count : 0;
-        string standing = stand["tippingDeg"] is double tips ? FormattableString.Invariant($"tips at {tips:0}°") : "nothing flat to stand on";
         return FormattableString.Invariant(
-            $"land p10 {Get(land, "p10Mm"):0.0} mm, thinnest {Get(section, "thinnestMm"):0.0} mm = {Get(section, "thinnestPctOfLongestSide"):0.0}% of its length, {standing}; rough p99 {Get(rough, "p99Mm"):0.00}, edge wobble {Get(edge, "wobbleRmsMm"):0.00}, cut thin <1 mm {Get(thin, "under1BySplitMm2"):0} mm2")
-            + (holes > 0 ? $", {holes} hole{(holes == 1 ? "" : "s")}" : "");
+            $"land p10 {Get(land, "p10Mm"):0.0} mm · thinnest {Get(section, "thinnestMm"):0.0} mm = {Get(section, "thinnestPctOfLongestSide"):0.0}% · rough p99 {Get(rough, "p99Mm"):0.00} · edge wobble {Get(edge, "wobbleRmsMm"):0.00} · cut thin <1 mm {Get(thin, "under1BySplitMm2"):0} mm²")
+            + (holes > 0 ? $" · {holes} hole{(holes == 1 ? "" : "s")}" : "");
+    }
+
+    /// <summary>The line under a half's picture across its thickness: whether it stands, and how sharply it ends.</summary>
+    private static string EdgeNoteOf(Dictionary<string, object?> card)
+    {
+        var stand = (Dictionary<string, object?>)card["standUp"]!;
+        string standing = stand["tippingDeg"] is double tips ? FormattableString.Invariant($"tips at {tips:0}°") : "nothing flat to stand on";
+        return $"{standing} · {ExitNote(card["exit"] as Dictionary<string, object?>)}";
     }
 
     // ==================================================================== the line alone

@@ -14,8 +14,8 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// <para>
 /// A mould wall is thin or thick for the size of the mould it is on: two millimetres is a tenth of a
 /// small mould's thickness and a hundredth of a large one's length. So the steps are shares of the
-/// body's longest side (see <c>FABOLUS_SCORECARD_WALL</c>), each drawn with the millimetres it comes
-/// to. Every step is the fixture's own mould built again at that wall and split with the height
+/// body's longest side, with or without millimetres added (see <c>FABOLUS_SCORECARD_WALL</c>), each
+/// drawn with the millimetres it comes to and the size of the mould it makes. Every step is the fixture's own mould built again at that wall and split with the height
 /// field, the two halves pulled apart along the parting axis and stood on the mould's base. One
 /// camera serves a whole row, so a half is larger in the picture only where it is larger.
 /// </para>
@@ -43,6 +43,8 @@ public partial class PartingScorecard
         public string? Problem { get; set; }
         public long Ms { get; set; }
         public List<Dictionary<string, object?>> Stands { get; } = [];
+        public List<Dictionary<string, object?>> Exits { get; } = [];
+        public List<List<SharpEdge>> Sharp { get; } = [];
         public string Standing { get; set; } = "";
     }
 
@@ -108,21 +110,41 @@ public partial class PartingScorecard
                     ])
                     .OrderByDescending(p => CentroidOf(p).Dot(axis)).ToList();
 
-                // What each face is, cheaply: off the uncut mould is the mating face, on the body is the cavity.
+                // What each face is, cheaply: off the uncut mould is the mating face, on the body is
+                // the cavity. The back of a feather lies on the mould's face too, facing against it.
                 var mouldIndex = _engine.Spatial.IndexFor(mould.Mesh).Value;
+                double mouldOutward = OutwardOf(mould.Mesh);
                 foreach (var piece in rung.Pieces)
                 {
-                    var centres = ImmutableArray.CreateBuilder<Vector3>(piece.Triangles.Length / 3);
-                    for (int t = 0; t + 2 < piece.Triangles.Length; t += 3)
-                        centres.Add((piece.Vertices[piece.Triangles[t]] + piece.Vertices[piece.Triangles[t + 1]] + piece.Vertices[piece.Triangles[t + 2]]) / 3.0);
+                    double pieceOutward = OutwardOf(piece);
+                    var vs = piece.Vertices;
+                    var ts = piece.Triangles;
+                    var centres = ImmutableArray.CreateBuilder<Vector3>(ts.Length / 3);
+                    for (int t = 0; t + 2 < ts.Length; t += 3)
+                        centres.Add((vs[ts[t]] + vs[ts[t + 1]] + vs[ts[t + 2]]) / 3.0);
 
                     var at = centres.ToImmutable();
                     var offMould = mouldIndex.SignedDistances(at);
                     var offBody = bodyIndex.SignedDistances(at);
                     var kind = new byte[at.Length];
                     for (int f = 0; f < kind.Length; f++)
-                        kind[f] = Math.Abs(offMould[f]) > 0.01 ? Cut : Math.Abs(offBody[f]) < OnBodyMm ? Cavity : Outer;
+                    {
+                        if (Math.Abs(offMould[f]) > 0.01)
+                        {
+                            kind[f] = Cut;
+                            continue;
+                        }
+
+                        var facing = (vs[ts[(3 * f) + 1]] - vs[ts[3 * f]]).Cross(vs[ts[(3 * f) + 2]] - vs[ts[3 * f]]) * pieceOutward;
+                        var on = mouldIndex.ClosestPoint(at[f]);
+                        kind[f] = on.HasValue && (on.Value.Normal * mouldOutward).Dot(facing) < 0.0 ? Cut
+                            : Math.Abs(offBody[f]) < OnBodyMm ? Cavity : Outer;
+                    }
+
                     rung.Kinds.Add(kind);
+                    var (exit, sharp) = ExitOf(piece, kind);
+                    rung.Exits.Add(exit);
+                    rung.Sharp.Add(sharp);
                 }
 
                 var (mouldMin, mouldMax) = BoundsOf(mould.Mesh);
@@ -169,10 +191,19 @@ public partial class PartingScorecard
 
                     var raster = MeshRasterizer.Render(moved.Mesh, camera, LadderTile, LadderTile, Options,
                         face => moved.Kind[face] switch { Cut => MatingFace, Cavity => CavityFace, _ => OuterFace });
-                    var size = rung.Built!.Size;
+                    for (int i = 0; i < rung.Sharp.Count; i++)
+                    {
+                        var by = axis * (i == 0 ? gap / 2.0 : -gap / 2.0);
+                        MarkSharp(raster, camera, rung.Sharp[i], p => p + by);
+                    }
+
+                    static string Of(Dictionary<string, object?> card, string key) =>
+                        card.TryGetValue(key, out object? value) && value is double number ? number.ToString("0", CultureInfo.InvariantCulture) : "-";
+
                     string note = ReferenceEquals(name, ways[0].Name)
-                        ? string.Create(CultureInfo.InvariantCulture, $"mould {size.X:0} x {size.Y:0} x {size.Z:0} mm")
-                        : ReferenceEquals(name, ways[1].Name) ? rung.Standing : name;
+                        ? string.Create(CultureInfo.InvariantCulture, $"{rung.Pieces.Sum(PartingPieces.Volume) / 1000.0:0} cm³")
+                        : ReferenceEquals(name, ways[1].Name) ? rung.Standing
+                        : $"knife edge {string.Join(" / ", rung.Exits.Select(e => Of(e, "under45Mm")))} mm";
                     tiles.Add(new Tile(label, raster, note));
                 }
             }
@@ -190,8 +221,10 @@ public partial class PartingScorecard
         {
             ContactSheet.Save(
                 Path.Combine(directory, $"{id}-wall-ladder{suffix}.png"), tiles, rungs.Count, LadderTile, Options.Background,
-                $"{id}: the mould at each wall, split with the height field, halves pulled apart (upper half on the right; figures are upper / lower). One camera a row{bodyText}",
-                [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace)]);
+                $"{id}: the mould at each wall, split with the height field, halves pulled apart (upper half on the right; figures are upper / lower). Rows: over the shoulder, edge on, from above; one camera a row. Shares are of the body's longest side{bodyText}",
+                [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace),
+                 ("knife edge, where a half ends in an edge under 45° (thick: under 30°); its length is under the bottom row", MarkSharpColour),
+                 ("under the top row: volume of mould; under the middle row: the tilt each half falls over at", Options.Background)]);
         }
         finally
         {
@@ -210,6 +243,7 @@ public partial class PartingScorecard
                 ["pieces"] = r.Pieces.Count,
                 ["pieceVolumesMm3"] = r.Pieces.Select(p => R1(PartingPieces.Volume(p))).ToArray(),
                 ["standUp"] = r.Stands,
+                ["exit"] = r.Exits,
                 ["problem"] = r.Problem,
                 ["ms"] = r.Ms,
             }).ToList(),
@@ -217,21 +251,28 @@ public partial class PartingScorecard
         File.WriteAllText(Path.Combine(directory, $"{id}-wall-ladder{suffix}.json"), JsonSerializer.Serialize(written, Json));
     }
 
-    /// <summary>The wall of a rung as it is to be read under its picture: the share and the millimetres, both.</summary>
+    /// <summary>
+    /// What is read under every picture of a rung: the wall as asked and the millimetres it comes to,
+    /// and the size of the mould it makes, which is what has to fit on a printer's bed.
+    /// </summary>
     private static string LadderLabel(Rung rung)
     {
         if (rung.Built is not { } built) return rung.Step;
 
+        var size = built.Size;
+        string mould = string.Create(CultureInfo.InvariantCulture, $" · mould {size.X:0} × {size.Y:0} × {size.Z:0} mm");
         double share = 100.0 * built.WallMm / built.BodyLongestMm;
         if (built.Percent is { } percent)
         {
-            double asked = built.BodyLongestMm * percent / 100.0;
-            return asked < built.WallMm - 1e-9
-                ? string.Create(CultureInfo.InvariantCulture, $"{percent:0.##}% of the body is {asked:0.0} mm: raised to the least, {built.WallMm:0.0} mm wall")
-                : string.Create(CultureInfo.InvariantCulture, $"{percent:0.##}% of the body = {built.WallMm:0.0} mm wall");
+            string asked = built.PlusMm > 0.0
+                ? string.Create(CultureInfo.InvariantCulture, $"{percent:0.##}% + {built.PlusMm:0.##} mm")
+                : string.Create(CultureInfo.InvariantCulture, $"{percent:0.##}%");
+            return built.Raised
+                ? string.Create(CultureInfo.InvariantCulture, $"{asked} → the least, {built.WallMm:0.0} mm wall{mould}")
+                : string.Create(CultureInfo.InvariantCulture, $"{asked} = {built.WallMm:0.0} mm wall{mould}");
         }
 
-        return string.Create(CultureInfo.InvariantCulture, $"{(built.Rebuilt ? rung.Step : "as saved")}: {built.WallMm:0.0#} mm wall = {share:0.0}% of the body");
+        return string.Create(CultureInfo.InvariantCulture, $"{(built.Rebuilt ? rung.Step + ":" : "saved:")} {built.WallMm:0.0} mm wall = {share:0.0}%{mould}");
     }
 
     private static Vector3 CentroidOf(IMesh mesh)

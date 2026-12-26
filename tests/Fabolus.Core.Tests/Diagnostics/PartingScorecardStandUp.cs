@@ -20,6 +20,13 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// </para>
 ///
 /// <para>
+/// The same two ends say whether a half is a <b>wedge</b>. Where the halves pull apart square to the
+/// way the mould was carried up, each half has as much of one flat end as of the other. Where the pull
+/// leans, the mating face runs at a slant through the block and a half has a thick end and a thin
+/// one: the area it has of its lesser end over the area it has of its greater.
+/// </para>
+///
+/// <para>
 /// Uniform density is assumed, and nothing is said of how the piece is printed: a slicer can lay a
 /// half on its mating face or on its back, and a brim holds a slender print down. This is the half as
 /// an object on a bench, which is how thin a thing looks.
@@ -130,8 +137,17 @@ public partial class PartingScorecard
             if (best is null || tipping > (double)best["tippingDeg"]!) best = end;
         }
 
+        // A half whose mating face runs at a slant through the block is a wedge: what it has of one flat
+        // end of the mould is much less than what it has of the other.
+        double baseArea = (double)ends[0]["contactAreaMm2"]!, topArea = (double)ends[1]["contactAreaMm2"]!;
+        double thin = Math.Min(baseArea, topArea), thick = Math.Max(baseArea, topArea);
+
         return new Dictionary<string, object?>
         {
+            ["thinEnd"] = baseArea <= topArea ? "base" : "top",
+            ["thinEndAreaMm2"] = R1(thin),
+            ["thickEndAreaMm2"] = R1(thick),
+            ["thinEndOverThickEnd"] = thick > 0.0 ? R(thin / thick) : null,
             ["volumeMm3"] = R1(Math.Abs(volume)),
             ["centreOfMass"] = new[] { R1(mass.X), R1(mass.Y), R1(mass.Z) },
             ["sizeMm"] = new[] { R1(size.X), R1(size.Y), R1(size.Z) },
@@ -154,7 +170,7 @@ public partial class PartingScorecard
         static string Of(Dictionary<string, object?> s, string key, string format) =>
             s[key] is double value ? value.ToString(format, CultureInfo.InvariantCulture) : "none";
 
-        return $"tips at {string.Join(" / ", stands.Select(s => Of(s, "tippingDeg", "0") + "°"))}, tall:narrow {string.Join(" / ", stands.Select(s => Of(s, "slenderness", "0.0")))}";
+        return $"tips at {string.Join(" / ", stands.Select(s => Of(s, "tippingDeg", "0") + "°"))}";
     }
 
     /// <summary>The convex hull of points in a plane, anticlockwise (Andrew's monotone chain).</summary>

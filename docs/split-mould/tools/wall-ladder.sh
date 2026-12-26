@@ -9,7 +9,8 @@
 #   docs/split-mould/tools/wall-ladder.sh <name> [--bodies "larynx_large;nose"] [--steps "saved;3%;5%;8%"] [--suffix text]
 #
 #   --bodies <list>  bodies by file name without the extension, separated by semicolons.
-#   --steps <list>   walls, separated by semicolons: saved, a share such as 5%, or millimetres as wall,base.
+#   --steps <list>   walls, separated by semicolons: saved, a share such as 5%, a share and millimetres
+#                    more such as 5%+8, or millimetres as wall,base.
 #   --suffix <text>  added to the file names, so a second ladder of a body can sit beside the first.
 #
 # Writes <body>-wall-ladder<suffix>.jpg and <body>-wall-ladder<suffix>.json into docs/split-mould/attempts/<name>/.
