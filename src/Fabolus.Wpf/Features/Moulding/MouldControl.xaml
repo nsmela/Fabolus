@@ -83,7 +83,7 @@
                 <StackPanel Margin="0,0,0,15">
                     <Grid Margin="0,0,0,4">
                         <TextBlock Text="Base height" Style="{StaticResource FieldLabel}" HorizontalAlignment="Left" />
-                        <TextBlock Text="{Binding BaseHeight, StringFormat={}{0:F0} mm}"
+                        <TextBlock Text="{Binding BaseHeight, StringFormat={}{0:F1} mm}"
                                     Style="{StaticResource Text.Value}" HorizontalAlignment="Right" />
                     </Grid>
                     <Slider Minimum="{Binding BaseHeightMinimum}" Maximum="{Binding BaseHeightMaximum}" Style="{StaticResource Slider.Steel}"

@@ -14,9 +14,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the parting line, not exactly on it: within a few tenths of a millimetre on average (0.8 mm on
   larynx_large), and 6.5 mm away at worst on larynx_large, where the line crosses over itself.
   **Loft to the mould** stays the default; a refused split now suggests **Height field**.
+- Mould: a **Size walls from the body** preference on the **Mould** page, on by default. Turn it
+  off to start new moulds from the fixed **Wall thickness** and **Base height** as before. It is
+  on for existing installs too; the wall and base already stored are kept for when it is off.
 
 ### Changed
 
+- Mould: a new mould starts with its wall and base sized from the bolus, at 15 mm plus 1.5% of
+  the bolus's longest side: 15.8 mm on a 52 mm bolus, 18.4 mm on a 229 mm one. It used to start
+  at a 2.5 mm wall and a 5 mm base whatever the size, which left the mould too thin. The sliders
+  still set each mould's wall and base, and now reach 40 mm (from 15 mm and 20 mm); the base
+  height is shown to a tenth of a millimetre, like the wall. A mould already generated, or left
+  part-way set up with its channels, reopens with its own wall and base, and a saved project
+  reopens as the mould it was saved as.
 - Parting split: **Loft to the mould** now parts chin without a warning and larynx_small without
   being refused. The parting axis is taken from the direction the parting line's outline is
   simplest from, the loft's inner ring is kept inside the body where the wall is thin, and the

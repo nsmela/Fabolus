@@ -1,3 +1,4 @@
+using System.Globalization;
 using Fabolus.Core.Features.Moulds;
 using Fabolus.Wpf.Features.AppPreferences;
 
@@ -61,9 +62,18 @@ public sealed class MouldPreferencePage : IPreferencePage {
     public string Key => "mould";
     public string Name => "Mould";
     public string Description => "Starting values for a newly generated mould.";
-    public string Keywords => "shape convex concave contoured wall thickness base height trough depth margin";
+    public string Keywords => "shape convex concave contoured wall thickness base height size body automatic trough depth margin";
     public string IconKey => "Icon.Preferences.Mould";
     public int Order => 150;
+
+    /// <summary>
+    /// The sizing rule in words, built from the constants it is computed with so the two cannot
+    /// come to disagree.
+    /// </summary>
+    private static readonly string SizeWallsCaption = string.Format(CultureInfo.InvariantCulture,
+        "A new mould starts with a wall and base of {0:0.#} mm plus {1:0.#}% of the body's longest side. "
+        + "Turn off to start from the wall thickness and base height below.",
+        MouldWallSizing.FixedPart, MouldWallSizing.ShareOfLongestSide * 100);
 
     public IReadOnlyList<PreferenceRow> BuildRows(PreferencesViewModel vm) => [
         new SegmentedRow {
@@ -76,6 +86,15 @@ public sealed class MouldPreferencePage : IPreferencePage {
             Read = () => vm.Get<MouldPreferences>().Shape,
             Write = value => vm.Update<MouldPreferences>(settings => settings with { Shape = (MouldShapeType)value }),
         },
+        new ToggleRow {
+            Label = "Size walls from the body",
+            Caption = SizeWallsCaption,
+            Read = () => vm.Get<MouldPreferences>().SizeWallsFromBody,
+            Write = value => vm.Update<MouldPreferences>(settings => settings with { SizeWallsFromBody = value }),
+        },
+
+        // The two fixed figures are what a new mould starts with while sizing is off. They keep
+        // their stored values while it is on, so turning it off again brings them back.
         new NumberRow {
             Label = "Wall thickness",
             Unit = "mm",
@@ -84,7 +103,7 @@ public sealed class MouldPreferencePage : IPreferencePage {
             Interval = 0.5,
             Read = () => vm.Get<MouldPreferences>().WallThickness,
             Write = value => vm.Update<MouldPreferences>(settings => settings with { WallThickness = (float)value }),
-        },
+        }.EnabledWhen(() => !vm.Get<MouldPreferences>().SizeWallsFromBody),
         new NumberRow {
             Label = "Base height",
             Unit = "mm",
@@ -93,7 +112,7 @@ public sealed class MouldPreferencePage : IPreferencePage {
             StringFormat = "N0",
             Read = () => vm.Get<MouldPreferences>().BaseHeight,
             Write = value => vm.Update<MouldPreferences>(settings => settings with { BaseHeight = (float)value }),
-        },
+        }.EnabledWhen(() => !vm.Get<MouldPreferences>().SizeWallsFromBody),
 
         // A contoured shell hugs the bolus, so it has no flat top to recess a basin into.
         new HeaderRow {
