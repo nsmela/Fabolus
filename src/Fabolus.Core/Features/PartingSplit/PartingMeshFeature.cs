@@ -1316,8 +1316,9 @@ public sealed class PartingMeshFeature
         OnLine = parameters.HeightFieldOnLine,
         LaunchDeg = parameters.HeightFieldLaunchDeg,
         LaunchReachMm = parameters.HeightFieldLaunchReachMm,
-        WallMm = parameters.HeightFieldWallMm,
+        LaunchBackMm = parameters.HeightFieldLaunchBackMm,
         LeaveSquare = parameters.HeightFieldLeaveSquare,
+        StraightPastEnds = parameters.HeightFieldStraightPastEnds,
     };
 
     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
@@ -2605,15 +2606,17 @@ public sealed record PartingMeshParameters
     public bool HeightFieldOnLine { get; init; }
 
     /// <summary>
-    /// How steeply, in degrees from level, the surface may leave the line so as to leave the body
-    /// square to its skin. Zero, the default, leaves level. Only read with
-    /// <see cref="HeightFieldOnLine"/>.
+    /// The most, in degrees from level, that the surface may be tilted where it leaves the line so
+    /// that the half on the lower skin's side has an edge of seventy-five degrees against its cavity.
+    /// Zero, the default, asks for no tilt. Only read with <see cref="HeightFieldOnLine"/>.
     ///
     /// <para>
-    /// Where the body's wall leans at the line, a face that leaves level gives one half a knife edge
-    /// against the cavity, and under an overhang it leaves a film of mould along the skin. Tilting the
-    /// face toward the skin's normal squares both edges, at the cost of a face that is not level beside
-    /// the line.
+    /// Where the body's skin lies nearly level across the line, a face that leaves the line the way
+    /// it runs gives one half a feather edge against the cavity: a film of mould over the skin that
+    /// thickens only slowly away from the line. Tilting the face up from the line thickens it at
+    /// once. The tilt asked is the one that makes the edge seventy-five degrees, no more than this,
+    /// none where the skin leaves that already, and none along a stretch of the line with less than
+    /// four millimetres of the mould round it. See <see cref="HeightFieldOptions.LaunchDeg"/>.
     /// </para>
     /// </summary>
     public double HeightFieldLaunchDeg { get; init; }
@@ -2622,12 +2625,12 @@ public sealed record PartingMeshParameters
     public double HeightFieldLaunchReachMm { get; init; }
 
     /// <summary>
-    /// The least mould, in mm, the height-field surface keeps between itself and the mould's own top
-    /// and bottom wherever the mould is thick enough to keep it on both sides; where it is not, the
-    /// surface takes the middle. Zero, the default, keeps none: the surface may come out through the
-    /// mould's top or bottom at any angle, and the half on that side tapers to nothing along that edge.
+    /// The length, in mm, over which what the surface rose by beside the line for
+    /// <see cref="HeightFieldLaunchDeg"/> is given back past the reach, so that away from the line the
+    /// surface is where it would have been with no slope asked. Zero, the default, keeps the rise all
+    /// the way to the mould's outside. See <see cref="HeightFieldOptions.LaunchBackMm"/>.
     /// </summary>
-    public double HeightFieldWallMm { get; init; }
+    public double HeightFieldLaunchBackMm { get; init; }
 
     /// <summary>
     /// Whether the height-field surface is shaped by the block the mould was cut from. False, the
@@ -2648,6 +2651,15 @@ public sealed record PartingMeshParameters
     /// </para>
     /// </summary>
     public bool HeightFieldLeaveSquare { get; init; }
+
+    /// <summary>
+    /// Whether, past the ends of the body, the height-field surface runs straight along the block the
+    /// mould was cut from and keeps the height it left the body at, where the membrane would turn on
+    /// its way to the end of the block and leave one half thin there. Off, the default, it is the
+    /// membrane all the way. Only read with <see cref="HeightFieldLeaveSquare"/>. See
+    /// <see cref="HeightFieldOptions.StraightPastEnds"/>.
+    /// </summary>
+    public bool HeightFieldStraightPastEnds { get; init; }
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;

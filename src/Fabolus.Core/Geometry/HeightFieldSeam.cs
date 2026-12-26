@@ -44,8 +44,56 @@ internal sealed class HeightFieldSeam
     /// <summary>A node this close to a chain, in cells, is moved onto it and becomes one of its points.</summary>
     private const double SnapCells = 0.2;
 
-    /// <summary>Within this of a chain, in cells, the launch slope is asked for in full; past it, less and less.</summary>
-    private const double RingCells = 1.5;
+    /// <summary>
+    /// Within this of a chain, in cells, the launch slope is asked for in full; past it, less and less.
+    /// One cell is the first row of facets beside the line, which is the edge a half has against its
+    /// cavity. Every further millimetre at the full slope lifts the whole face beyond by as much again
+    /// and takes it off the thin end of one half, for nothing at the cavity.
+    /// </summary>
+    private const double RingCells = 1.0;
+
+    /// <summary>
+    /// How far short of square to the skin, in degrees, the surface is asked to leave the line. A half
+    /// whose edge against the cavity is seventy-five degrees is as sound there as one whose edge is
+    /// square, and every degree the surface is tilted is height one half gives up beside the line; so
+    /// the tilt asked is the one that leaves seventy-five, and where the skin leaves that already
+    /// none is asked.
+    ///
+    /// <para>
+    /// Thirty short was measured beside it (attempt s-07): an edge of sixty leaves a film under a
+    /// millimetre thick six tenths of a millimetre wide all along the line, one of seventy-five half
+    /// that, and on the measured moulds the skin under a millimetre against the cavity fell by a
+    /// further tenth to a third for it, with the face no rougher than a tenth more than untilted.
+    /// </para>
+    /// </summary>
+    private const double SpareDeg = 15.0;
+
+    /// <summary>
+    /// Where there is less of the mould than this round a point of the line, in mm, no slope is asked
+    /// beside the line there and the nodes beside it are read as they are with none asked. See
+    /// <see cref="MouldRoom"/>.
+    ///
+    /// <para>
+    /// A slope asked beside the line needs room. It lifts the face by most of a millimetre on its way
+    /// out from the line and gives that back over the next few. A mould with two millimetres of wall
+    /// has none of it to give: the half the face is lifted into has two millimetres over the line to
+    /// begin with, and where it was 1.2 mm thick at its thin end it is left with 0.2 (chin, attempt
+    /// s-07). With fifteen millimetres of wall the same lift is not seen.
+    /// </para>
+    /// </summary>
+    internal const double LeastRoomMm = 4.0;
+
+    /// <summary>With this much of the mould round a point of the line, in mm, or more, the slope is asked in full; between <see cref="LeastRoomMm"/> and this, in part.</summary>
+    internal const double FullRoomMm = 10.0;
+
+    /// <summary>
+    /// The mould as the nodes see it, for telling how much of it there is round a point of the line:
+    /// how far each node is from the mould's edge across the axis, in cells and counted no further
+    /// than <see cref="FullRoomMm"/>, and the mould's lowest and highest height over each node. The
+    /// room at a point of the line is the least of three: across the axis to the mould's edge, up
+    /// the axis to its top, down the axis to its bottom.
+    /// </summary>
+    internal sealed record MouldRoom(double[] AwayCells, double[] Low, double[] High);
 
     /// <summary>The least distance from a chain, in cells, over which the skins are read at the node itself.</summary>
     private const double BandCells = 3.0;
@@ -95,6 +143,10 @@ internal sealed class HeightFieldSeam
     private readonly HeightFieldGrid _layout;
     private readonly double _inside;
     private readonly double _reach;
+    private readonly double _back;
+    private readonly bool _launching;
+    private readonly double _runU;
+    private readonly double _runV;
     private readonly List<Station[]> _chains = [];
     private readonly List<bool> _closed = [];
     private readonly bool[] _loose;
@@ -106,17 +158,17 @@ internal sealed class HeightFieldSeam
     private readonly int[] _nearSegment;
     private readonly double[] _nearT;
 
-    /// <summary>Which nodes are on the line or joined to it by a cut link. Set by <see cref="Hold"/>.</summary>
-    public bool[] Ring { get; }
-
     /// <summary>How much of the line, in mm across the axis, is carried exactly, and how much there is.</summary>
     public (double Carried, double Whole) Length { get; private set; }
 
-    private HeightFieldSeam(HeightFieldGrid layout, HeightFieldOptions options)
+    private HeightFieldSeam(HeightFieldGrid layout, HeightFieldOptions options, double runU, double runV)
     {
         _layout = layout;
+        (_runU, _runV) = (runU, runV);
         _inside = Math.Max(options.InsideMm, 0.0);
         _reach = Math.Max(options.LaunchReachMm, 0.0);
+        _back = Math.Max(options.LaunchBackMm, 0.0);
+        _launching = options.LaunchDeg > 0.0;
 
         int count = layout.Nu * layout.Nv;
         _loose = new bool[count];
@@ -130,13 +182,15 @@ internal sealed class HeightFieldSeam
         _nearChain = new int[count];
         _nearSegment = new int[count];
         _nearT = new double[count];
-        Ring = new bool[count];
     }
 
+    /// <param name="runU">The slope the surface runs at wherever nothing bends it, as its rise per mm along U - see <see cref="HeightFieldLimits.RunU"/>.</param>
+    /// <param name="runV">The same along V.</param>
     public static HeightFieldSeam Prepare(
-        PartingLine line, IMesh body, byte[] skins, HeightFieldGrid layout, HeightFieldOptions options)
+        PartingLine line, IMesh body, byte[] skins, HeightFieldGrid layout, HeightFieldOptions options,
+        double runU = 0.0, double runV = 0.0)
     {
-        var seam = new HeightFieldSeam(layout, options);
+        var seam = new HeightFieldSeam(layout, options, runU, runV);
         OverNodes(body, layout, (face, node, z) =>
         {
             if (skins[face] == HeightFieldParting.Top) seam._columnTop[node] = Math.Min(seam._columnTop[node], z);
@@ -218,8 +272,7 @@ internal sealed class HeightFieldSeam
                 }
             }
 
-            // The launch slope at every point, then eased along each chain so that a rough patch of the
-            // body's skin does not become a ripple in the face.
+            // The launch slope at every point as the skin there asks for it.
             var cross = new double[n];
             if (normals is not null)
                 for (int k = 0; k < n; k++)
@@ -227,7 +280,6 @@ internal sealed class HeightFieldSeam
 
             if (all)
             {
-                Ease(cross, 0, n, true);
                 _chains.Add(Stations(spots, cross, 0, n));
                 _closed.Add(true);
                 continue;
@@ -241,12 +293,6 @@ internal sealed class HeightFieldSeam
                 while (length <= n && joined[(k + length - 1) % n]) length++;
                 walked += length;
                 if (length < 2) continue;
-
-                // Unrolled, so a chain that runs past the loop's last point is one run.
-                var run = new double[length];
-                for (int i = 0; i < length; i++) run[i] = cross[(k + i) % n];
-                Ease(run, 0, length, false);
-                for (int i = 0; i < length; i++) cross[(k + i) % n] = run[i];
 
                 _chains.Add(Stations(spots, cross, k, length));
                 _closed.Add(false);
@@ -363,9 +409,11 @@ internal sealed class HeightFieldSeam
     }
 
     /// <summary>
-    /// The slope across the line, to its left seen from up the axis, at which the surface leaves the
-    /// body square to its skin: the slope of the plane through the line's direction and the skin's
-    /// normal. No more than <paramref name="steepest"/> either way.
+    /// The slope across the line, to its left seen from up the axis, that the surface is asked to
+    /// leave the body at: <see cref="SpareDeg"/> short of the slope of the plane through the line's
+    /// direction and the skin's normal, which is the one that leaves square to the skin. No more than
+    /// <paramref name="steepest"/> either way, and none where the skin stands within
+    /// <see cref="SpareDeg"/> of square to a level surface already.
     /// </summary>
     private double CrossSlope(List<Spot> spots, int k, BodyNormals normals, double steepest)
     {
@@ -379,33 +427,37 @@ internal sealed class HeightFieldSeam
         double nu = normal.Dot(_layout.U), nv = normal.Dot(_layout.V), na = normal.Dot(_layout.Axis);
         double alongLine = (nu * tu) + (nv * tv), across = (-nu * tv) + (nv * tu);
         double rise = na - (alongLine * climb);
-        double slope = Math.Abs(across) < 1e-9 ? steepest : Math.Min(Math.Abs(rise / across), steepest);
+        double square = Math.Abs(across) < 1e-9 ? 0.5 * Math.PI : Math.Atan(Math.Abs(rise / across));
+        double needed = Math.Min(Math.Tan(Math.Max(square - (SpareDeg * Math.PI / 180.0), 0.0)), steepest);
+
+        // What the surface has across the line with nothing asked: the slope of the plane it runs
+        // along. Where that is as much as is needed, or more, it is what is asked, which is nothing.
+        double left = (-_runU * tv) + (_runV * tu);
 
         // Which way it tilts: up toward the side the lower skin is on, since that is the skin it has to
         // pass over. The normal says the same wherever the skin stands up enough to say anything, and
         // where the skin lies nearly level across the line the normal's lean is noise and this is not.
         double toLower = (-lowerSide.Dot(_layout.U) * tv) + (lowerSide.Dot(_layout.V) * tu);
-        if (Math.Abs(toLower) < 1e-6) return Math.Abs(across) < 1e-9 ? 0.0 : Math.Clamp(rise / across, -steepest, steepest);
-        return toLower > 0.0 ? slope : -slope;
-    }
-
-    private static void Ease(double[] values, int start, int count, bool closed)
-    {
-        if (count < 3) return;
-        var next = new double[count];
-        for (int pass = 0; pass < 3; pass++)
+        if (Math.Abs(toLower) < 1e-6)
         {
-            for (int i = 0; i < count; i++)
-            {
-                double before = closed ? values[start + ((i + count - 1) % count)] : values[start + Math.Max(i - 1, 0)];
-                double after = closed ? values[start + ((i + 1) % count)] : values[start + Math.Min(i + 1, count - 1)];
-                next[i] = (0.25 * before) + (0.5 * values[start + i]) + (0.25 * after);
-            }
-
-            Array.Copy(next, 0, values, start, count);
+            if (Math.Abs(across) < 1e-9) return left;
+            toLower = rise / across;
         }
+
+        return toLower > 0.0 ? Math.Max(left, needed) : Math.Min(left, -needed);
     }
 
+    /// <summary>
+    /// A chain's points with the slope asked of the surface at each: the line's own climb along it and
+    /// the launch across it.
+    ///
+    /// <para>
+    /// Both are taken a point at a time. Averaging them along the chain first was tried, over two,
+    /// four and eight millimetres, on a faired line and on one that was not: the face beside the line
+    /// was no smoother for it by any measure (attempt s-07). The ribs it was meant for came from the
+    /// nodes beside the line being held level against the slope asked of them - see <see cref="Beside"/>.
+    /// </para>
+    /// </summary>
     private static Station[] Stations(List<Spot> spots, double[] cross, int first, int count)
     {
         int n = spots.Count;
@@ -441,13 +493,18 @@ internal sealed class HeightFieldSeam
     /// skins, so it is let in gradually over the first three cells.
     /// </para>
     /// </summary>
-    public HeightFieldLimits Hold(HeightFieldLimits limits)
+    /// <param name="cells">The skins a cell at a time, as they are without the line: needed to ask a slope at the line, and not otherwise.</param>
+    /// <param name="room">The mould round the line; null when there is no mould to run out of.</param>
+    internal HeightFieldLimits Hold(HeightFieldLimits limits, HeightFieldParting.SkinCells? cells = null, MouldRoom? room = null)
     {
         int nu = _layout.Nu, nv = _layout.Nv, count = nu * nv;
         double cell = _layout.Cell, u0 = _layout.U0, v0 = _layout.V0;
         double snap = SnapCells * cell, band = Math.Max(_reach, BandCells * cell);
         double leanFrom = RingCells * cell;
         bool leaning = _reach > leanFrom;
+
+        // The cells a carried stretch of the line passes through, when a slope is asked beside it.
+        var crossed = leaning && _launching && cells is not null ? new bool[(nu - 1) * (nv - 1)] : null;
 
         var gu = new double[count];
         var gv = new double[count];
@@ -461,7 +518,6 @@ internal sealed class HeightFieldSeam
             if (cutLength[at] > 0.0 && cutLength[at] <= length) return;
             cutLength[at] = Math.Max(length, 0.05);
             cutHeight[at] = height;
-            Ring[node] = true;
         }
 
         for (int c = 0; c < _chains.Count; c++)
@@ -472,6 +528,8 @@ internal sealed class HeightFieldSeam
             {
                 Station a = stations[m], b = stations[(m + 1) % stations.Length];
                 double du = b.U - a.U, dv = b.V - a.V, len2 = (du * du) + (dv * dv);
+
+                if (crossed is not null) MarkCrossed(crossed, a, b);
 
                 // The nearest point of any chain to every node within the band.
                 int i0 = Math.Max(0, (int)Math.Ceiling((Math.Min(a.U, b.U) - band - u0) / cell));
@@ -529,9 +587,34 @@ internal sealed class HeightFieldSeam
             }
         }
 
+        // A node that will be moved onto the line is the line, and the four cells round it touch it
+        // there. The skins are divided along faces of the body and the line is not, so a cell that
+        // touches the line at a corner can hold a sliver of the skin from the other side of it.
+        if (crossed is not null)
+            for (int n = 0; n < count; n++)
+            {
+                if (_near[n] > snap) continue;
+
+                int i = n % nu, j = n / nu;
+                for (int cj = Math.Max(j - 1, 0); cj <= Math.Min(j, nv - 2); cj++)
+                    for (int ci = Math.Max(i - 1, 0); ci <= Math.Min(i, nu - 2); ci++)
+                        crossed[(cj * (nu - 1)) + ci] = true;
+            }
+
         var leanU = leaning ? new double[count] : null;
         var leanV = leaning ? new double[count] : null;
         var leanShare = leaning ? new double[count] : null;
+
+        // What the slope lifts the surface by is given back past the reach: a spring to where the
+        // surface lies with no slope asked, on every node but those the slope is asked of. A spring
+        // of weight w beside links of weight one lets a difference die away over 1/sqrt(w) cells.
+        double[]? back = null;
+        if (leaning && _launching && _back > 0.0)
+        {
+            back = new double[count];
+            Array.Fill(back, (cell / _back) * (cell / _back));
+        }
+        var freed = new List<(int Node, double Top, double Bottom)>();
         for (int n = 0; n < count; n++)
         {
             if (_near[n] > band) continue;
@@ -542,7 +625,6 @@ internal sealed class HeightFieldSeam
                 var stations = _chains[_nearChain[n]];
                 Station a = stations[_nearSegment[n]], b = stations[(_nearSegment[n] + 1) % stations.Length];
                 limits.Top[n] = limits.Bottom[n] = a.Z + (_nearT[n] * (b.Z - a.Z));
-                Ring[n] = true;
             }
             else if (!_loose[n])
             {
@@ -557,22 +639,126 @@ internal sealed class HeightFieldSeam
                     if (under) limits.Top[n] += ease;
                     if (over) limits.Bottom[n] -= ease;
                 }
+
+                if (crossed is not null && Room(n, room) > 0.0 && Beside(n, crossed, cells!) is { } free)
+                {
+                    under = !double.IsPositiveInfinity(free.Top);
+                    over = !double.IsNegativeInfinity(free.Bottom);
+                    if (!(under && over) || free.Top > free.Bottom)
+                        free = (under ? free.Top + ease : free.Top, over ? free.Bottom - ease : free.Bottom);
+                    freed.Add((n, free.Top, free.Bottom));
+                }
             }
 
             if (!leaning || _near[n] >= _reach) continue;
 
-            double weight = _near[n] <= leanFrom ? 1.0 : 0.5 * (1.0 + Math.Cos(Math.PI * (_near[n] - leanFrom) / (_reach - leanFrom)));
+            double kept = Room(n, room);
+            if (kept <= 0.0) continue;
+
+            if (back is not null) back[n] = 0.0;
+            double weight = kept * (_near[n] <= leanFrom ? 1.0 : 0.5 * (1.0 + Math.Cos(Math.PI * (_near[n] - leanFrom) / (_reach - leanFrom))));
             leanU![n] = weight * gu[n];
             leanV![n] = weight * gv[n];
             leanShare![n] = weight;
         }
 
+        double[]? finestTop = null, finestBottom = null;
+        if (freed.Count > 0)
+        {
+            finestTop = (double[])limits.Top.Clone();
+            finestBottom = (double[])limits.Bottom.Clone();
+            foreach (var (node, top, bottom) in freed) (finestTop[node], finestBottom[node]) = (top, bottom);
+        }
+
         return new HeightFieldLimits
         {
-            Top = limits.Top, Bottom = limits.Bottom, LeanU = leanU, LeanV = leanV, LeanShare = leanShare,
-            CutLength = cutLength, CutHeight = cutHeight, WallLow = limits.WallLow, WallHigh = limits.WallHigh,
+            Top = limits.Top, Bottom = limits.Bottom, FinestTop = finestTop, FinestBottom = finestBottom,
+            LeanU = leanU, LeanV = leanV, LeanShare = leanShare, Back = back,
+            CutLength = cutLength, CutHeight = cutHeight,
             MouldLow = limits.MouldLow, MouldHigh = limits.MouldHigh, RunU = limits.RunU, RunV = limits.RunV,
         };
+    }
+
+    /// <summary>
+    /// How much of what is asked beside the line is asked at a node, from none to all of it: by how
+    /// much of the mould there is round the point of the line the node is nearest
+    /// (<see cref="LeastRoomMm"/>). Every node beside one point of the line has the same answer.
+    /// </summary>
+    private double Room(int node, MouldRoom? room)
+    {
+        if (room is null) return 1.0;
+
+        var stations = _chains[_nearChain[node]];
+        Station a = stations[_nearSegment[node]], b = stations[(_nearSegment[node] + 1) % stations.Length];
+        double t = _nearT[node], cell = _layout.Cell;
+        int i = Math.Clamp((int)Math.Round((a.U + (t * (b.U - a.U)) - _layout.U0) / cell), 0, _layout.Nu - 1);
+        int j = Math.Clamp((int)Math.Round((a.V + (t * (b.V - a.V)) - _layout.V0) / cell), 0, _layout.Nv - 1);
+        int at = (j * _layout.Nu) + i;
+        double z = a.Z + (t * (b.Z - a.Z));
+        double least = Math.Min(room.AwayCells[at] * cell, Math.Min(room.High[at] - z, z - room.Low[at]));
+        return Math.Clamp((least - LeastRoomMm) / (FullRoomMm - LeastRoomMm), 0.0, 1.0);
+    }
+
+    /// <summary>Marks every cell the stretch of a chain from one station to the next passes through.</summary>
+    private void MarkCrossed(bool[] crossed, Station a, Station b)
+    {
+        int nu = _layout.Nu, nv = _layout.Nv;
+        double cell = _layout.Cell;
+        double x0 = (a.U - _layout.U0) / cell, y0 = (a.V - _layout.V0) / cell;
+        double dx = ((b.U - _layout.U0) / cell) - x0, dy = ((b.V - _layout.V0) / cell) - y0;
+
+        // Where it crosses a line of the grid, either way; between two crossings it is in one cell.
+        var cuts = new List<double> { 0.0, 1.0 };
+        if (Math.Abs(dx) > 1e-12)
+            for (int i = (int)Math.Ceiling(Math.Min(x0, x0 + dx)); i <= (int)Math.Floor(Math.Max(x0, x0 + dx)); i++)
+                cuts.Add(Math.Clamp((i - x0) / dx, 0.0, 1.0));
+        if (Math.Abs(dy) > 1e-12)
+            for (int j = (int)Math.Ceiling(Math.Min(y0, y0 + dy)); j <= (int)Math.Floor(Math.Max(y0, y0 + dy)); j++)
+                cuts.Add(Math.Clamp((j - y0) / dy, 0.0, 1.0));
+        cuts.Sort();
+
+        for (int k = 0; k + 1 < cuts.Count; k++)
+        {
+            double t = 0.5 * (cuts[k] + cuts[k + 1]);
+            int ci = (int)Math.Floor(x0 + (t * dx)), cj = (int)Math.Floor(y0 + (t * dy));
+            if (ci >= 0 && cj >= 0 && ci < nu - 1 && cj < nv - 1) crossed[(cj * (nu - 1)) + ci] = true;
+        }
+    }
+
+    /// <summary>
+    /// The limits of a node beside a carried stretch of the line, read on its own side of the line: the
+    /// skins straight over and under the node itself, and over the cells round it that the line does
+    /// not pass through. Null for a node none of whose cells the line passes through, which has
+    /// nothing of the line in its limits to begin with.
+    ///
+    /// <para>
+    /// As the grid reads them, the limits of every corner of a cell the line passes through take in
+    /// both skins and the line itself, and where the skin lies nearly level across the line that is a
+    /// ceiling and a floor at the line's own height: the corner is held there, and the surface leaves
+    /// the line level for its first cell whatever slope is asked of it. That first cell is the edge a
+    /// half has against its cavity. The line is an edge of the mesh, so no facet beside it reaches
+    /// across to the skin on the other side, and the corner need only keep clear of what is on its own.
+    /// </para>
+    /// </summary>
+    private (double Top, double Bottom)? Beside(int node, bool[] crossed, HeightFieldParting.SkinCells cells)
+    {
+        int nu = _layout.Nu, nv = _layout.Nv, i = node % nu, j = node / nu;
+        double top = _columnTop[node], bottom = _columnBottom[node];
+        bool any = false;
+        for (int dj = -1; dj <= 0; dj++)
+            for (int di = -1; di <= 0; di++)
+            {
+                int ci = i + di, cj = j + dj;
+                if (ci < 0 || cj < 0 || ci >= nu - 1 || cj >= nv - 1) continue;
+
+                int c = (cj * (nu - 1)) + ci;
+                if (crossed[c]) { any = true; continue; }
+
+                top = Math.Min(top, cells.Top[c]);
+                bottom = Math.Max(bottom, cells.Bottom[c]);
+            }
+
+        return any ? (top, bottom) : null;
     }
 
     // ==================================================================== the mesh

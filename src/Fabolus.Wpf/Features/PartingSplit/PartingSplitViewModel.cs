@@ -108,6 +108,9 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
         HeightFieldHoldLine = HeightFieldHoldLine,
         HeightFieldOnLine = HeightFieldOnLine,
         HeightFieldLeaveSquare = HeightFieldLeaveSquare,
+        HeightFieldLaunchDeg = HeightFieldLaunchDeg,
+        HeightFieldLaunchReachMm = HeightFieldLaunchReachMm,
+        HeightFieldLaunchBackMm = HeightFieldLaunchBackMm,
         Depth = CutterDepthMm,
         FlangeMaxSlopeDeg = FlangeMaxSlopeDeg,
         NormalFollowMm = NormalFollowMm,
@@ -423,6 +426,35 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     /// its block is cut as before.
     /// </summary>
     public const bool HeightFieldLeaveSquare = true;
+
+    /// <summary>
+    /// The most the height field is tilted where it leaves the parting line, in degrees from level.
+    /// Where the body's skin lies nearly level across the line, a face that leaves the line the way
+    /// it runs gives one half a film of mould over that skin, under a millimetre thick for
+    /// millimetres out from the cavity: on chin a band of it round half the cavity of each half, on
+    /// scalp along the whole upper edge. The face is tilted up from the line by what leaves that half
+    /// an edge of seventy-five degrees, no more than this, and nowhere that the skin leaves such an
+    /// edge already or the mould is too thin round the line to tilt into (attempt s-07). At the wall
+    /// the mould view builds, the skin under a millimetre against the cavity is less than half what
+    /// it was on chin and scalp, and each half's thin end is within a twelfth of a wall of where it
+    /// was. A mould with a wall of two millimetres is cut as before.
+    /// </summary>
+    public const double HeightFieldLaunchDeg = 45.0;
+
+    /// <summary>
+    /// How far from the line the tilt of <see cref="HeightFieldLaunchDeg"/> is eased out, in mm. Four
+    /// leaves the face beside the line no rougher than a tenth more than untilted; two and three were
+    /// measured and are rougher (attempt s-07).
+    /// </summary>
+    public const double HeightFieldLaunchReachMm = 4.0;
+
+    /// <summary>
+    /// The length over which the height the face gains beside the line is given back, in mm, so that
+    /// away from the line the face lies where it did with no tilt. Kept instead, the gain goes all the
+    /// way to the mould's outside: it comes off one half's thin end, and it moves the face at every
+    /// air channel it passes (attempt s-07).
+    /// </summary>
+    public const double HeightFieldLaunchBackMm = 6.0;
 
     /// <summary>
     /// Check the split before it is shown and before it is committed -
