@@ -6,8 +6,8 @@ pictures and a json of its own), not with the scorecard, so there are no scoreca
 
 All three were tried at a wall thicker than the one the fixtures are saved with, because the fault they were
 after does not show at 2 mm: a wall of 5% of the body's longest side plus 8 mm (larynx_large 19.5, chin 12.6,
-eye 10.9, nose 10.6 mm). That wall has since been replaced by 15 mm plus 1.5%, which is what s-04 and s-05
-use; the conclusions below do not depend on which of the two it is.
+eye 10.9, nose 10.6 mm). That wall has since been replaced by 15 mm plus 1.5%, which is what s-05
+uses; the conclusions below do not depend on which of the two it is.
 
 ## The fault
 
