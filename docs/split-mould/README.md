@@ -33,6 +33,31 @@ Each folder has `notes.md`, `scorecard.md`, the delta against the baseline, and 
 | [c-03](attempts/c-03-loft-seal-and-folds/notes.md) | seal the loft's ring through a thin wall; thicken facing the folds | yes |
 | [10-combined](attempts/10-combined/notes.md) | all three merged, on the recipe the app uses | yes: the state of the branch |
 
+### Round 2: what the eye rejects
+
+The moulds of round 1 passed every gate and were turned down by the owner on sight (chat, 2026-12): the
+split was noisy, it curved, and the mould wall was too thin for a printed half to stand. Round 2 measures
+those things and works on them. In these folders `<body>-halves.jpg` is the sheet to open first: each
+half alone, from its mating side and across its thickness.
+
+| attempt | what was tried | kept |
+|---|---|---|
+| [q-01](attempts/q-01-quality-baseline/notes.md) | a yardstick for what the eye sees (knife edges, thin ends, lip at the cavity, roughness, crumbs), on the moulds as saved | yes (a measurement) |
+| [q-02](attempts/q-02-wall-ladder/notes.md), [q-03](attempts/q-03-wall-ladder-taller/notes.md) | the same halves at a ladder of mould walls, for the owner to choose from | the wall chosen: 15 mm and 1.5% of the body's longest side |
+| [q-04](attempts/q-04-wall-15mm-plus-1p5pct/notes.md) | the yardstick at the chosen wall: the "before" of round 2 | yes (a measurement) |
+| [q-05](attempts/q-05-wall-2-2-proof/notes.md) | the fixtures' moulds built again at their own 2 mm, to prove the rebuild | yes (a measurement) |
+| [l-01](attempts/l-01-as-traced/notes.md) | the line as traced, and where its noise enters ([thicker wall](attempts/l-03-as-traced-thicker-wall/notes.md)) | yes (a measurement) |
+| [l-02](attempts/l-02-fair-on-the-body/notes.md) | the traced line made fair, on the body, inside the rim wall ([thicker wall](attempts/l-04-fair-on-the-body-thicker-wall/notes.md)) | yes |
+| [l-05](attempts/l-05-float-half-a-millimetre/notes.md) | the fair line allowed to float half a millimetre off the facets | no (a setting, left at zero) |
+| [l-06](attempts/l-06-the-wall-where-the-point-is/notes.md) | hold each faired point to the wall where the point is, not where its sample was traced; space out only a stretch where points had gathered ([thicker wall](attempts/l-06-the-wall-where-the-point-is-thicker-wall/notes.md)) | yes |
+| [l-07](attempts/l-07-a-steady-pull/notes.md) | choose the pull for a loft by stated margins so it does not follow single samples; close a short step backwards in the line; ties broken toward square to the mould measured ([thicker wall](attempts/l-07-a-steady-pull-thicker-wall/notes.md)) | yes; the tie-break left off |
+| [s-01](attempts/s-01-the-line-as-edges-of-the-mesh/notes.md) | the parting line carried as edges of the height field's own mesh | yes |
+| [s-02](attempts/s-02-settled-level-and-square-to-each-face/notes.md) | three ways of shaping the face away from the line | no (nothing left in the code) |
+| [s-03](attempts/s-03-along-the-block-as-saved/notes.md) | the surface run along the block away from the line, on the moulds as saved | yes |
+| [s-04](attempts/s-04-rebuilt-at-2-mm-and-the-crumbs/notes.md) | moulds built again at 2 mm; the crumbs the first cut leaves, and where they come from | yes (crumbs cleared) |
+| [s-05](attempts/s-05-rebuilt-at-the-decided-wall/notes.md) | the same at the chosen wall | yes: the state after the first stage of surface work |
+| [s-06](attempts/s-06-kept-in-from-the-walls/notes.md) | the surface kept in from the mould's walls, two versions | no |
+
 ## The goal
 
 A split that does not turn back on itself, with overhangs kept to a minimum, that also handles
