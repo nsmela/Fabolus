@@ -139,8 +139,9 @@ public partial class PartingScorecard
         get
         {
             // The view's fairing, unless FABOLUS_LINE_FAIRING asks for another: "off" for the line as
-            // it was traced before fairing existed, or "length,wall share,off the surface" in mm,
-            // share, mm - which is how one attempt is recorded at several settings of the bounds.
+            // it was traced before fairing existed, or "length,wall share,off the surface,facet
+            // allowance" in mm, share, mm, mm (any number of them, in that order) - which is how one
+            // attempt is recorded at several settings of the bounds.
             var fairing = PartingLineFairingOptions.Default;
             string? asked = Environment.GetEnvironmentVariable("FABOLUS_LINE_FAIRING")?.Trim();
             if (!string.IsNullOrEmpty(asked))
@@ -158,6 +159,7 @@ public partial class PartingScorecard
                     if (parts.Length > 0) fairing = fairing with { LengthMm = parts[0] };
                     if (parts.Length > 1) fairing = fairing with { WallShare = parts[1] };
                     if (parts.Length > 2) fairing = fairing with { SurfaceToleranceMm = parts[2] };
+                    if (parts.Length > 3) fairing = fairing with { FacetAllowanceMm = parts[3] };
                 }
             }
 
