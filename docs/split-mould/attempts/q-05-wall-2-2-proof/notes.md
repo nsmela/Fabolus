@@ -14,6 +14,10 @@ all five sweeps, eight bodies, 10 min 38 s. Then the `ReplayAgainstSaved` diagno
 `FABOLUS_SCORECARD_DIR` set to this folder (2 min), which writes `replay-against-saved.md`. No product
 code is changed and no fixture is touched.
 
+At a wall other than the saved one the scorecard now carries the air channels up with the top (see
+q-04). At these offsets it leaves them as saved. That was checked after the rule went in: the two
+larynx bodies run again on the height field at 2,2 give every figure in their files the same.
+
 ## The rebuilt mould against the saved one
 
 | body | volume saved / rebuilt mm³ (difference %) | bounds: worst difference mm | triangles saved / rebuilt | rebuilt off saved: mean / p99 / max mm | saved off rebuilt: mean / p99 / max mm | rebuild ms |
@@ -59,21 +63,21 @@ cavity it then cuts. On a rebuilt mould the two are one surface, which is how th
 
 | body | sweep | as saved: verdict | pieces, % of mould | specks first cut → cleared | rebuilt at 2,2: verdict | pieces, % of mould | specks first cut → cleared | rebuilt at 1.5%+15: verdict | pieces, % of mould | specks first cut → cleared |
 |---|---|---|---|---|---|---|---|---|---|---|
-| chin | Loft | PASS | 2 (55.5 / 44.4) | 3 → 0 | PASS | 2 (55.5 / 44.4) | 1 → 0 | PASS | 2 (50.4 / 49.4) | 1 → 0 |
+| chin | Loft | PASS | 2 (55.5 / 44.4) | 3 → 0 | PASS | 2 (55.5 / 44.4) | 1 → 0 | PASS | 2 (50.3 / 49.5) | 1 → 0 |
 | chin | Sweep | WARN | 2 (52.3 / 47.6) | 0 → 0 | WARN | 2 (52.3 / 47.6) | 0 → 0 | not run |  |  |
 | chin | Bisector | REFUSE (Split.CutterNotSolid) | 2 (51.7 / 48.3) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (51.6 / 48.3) | 0 → 0 | not run |  |  |
 | chin | Bisector, solid | WARN | 2 (51.7 / 48.3) | 0 → 0 | WARN | 2 (51.6 / 48.4) | 0 → 0 | not run |  |  |
-| chin | Field | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (52.6 / 47.3) | 0 → 0 |
-| ear | Loft | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49) | 0 → 0 |
+| chin | Field | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (52.5 / 47.4) | 0 → 0 |
+| ear | Loft | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49.1) | 0 → 0 |
 | ear | Sweep | PASS | 2 (54.8 / 45) | 0 → 0 | PASS | 2 (54.6 / 45.2) | 0 → 0 | not run |  |  |
 | ear | Bisector | REFUSE (Split.CutterNotSolid) | 2 (55.4 / 44.3) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (55.3 / 44.5) | 0 → 0 | not run |  |  |
 | ear | Bisector, solid | PASS | 2 (55.6 / 44.4) | 0 → 0 | PASS | 2 (55.4 / 44.6) | 0 → 0 | not run |  |  |
-| ear | Field | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49) | 0 → 0 |
-| eye | Loft | PASS | 2 (53.3 / 46.4) | 0 → 0 | PASS | 2 (54.3 / 45.4) | 0 → 0 | PASS | 2 (49.9 / 49.9) | 0 → 0 |
+| ear | Field | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49.1) | 0 → 0 |
+| eye | Loft | PASS | 2 (53.3 / 46.4) | 0 → 0 | PASS | 2 (54.3 / 45.4) | 0 → 0 | PASS | 2 (50 / 49.8) | 0 → 0 |
 | eye | Sweep | PASS | 2 (53.4 / 46.3) | 0 → 0 | PASS | 2 (54 / 45.6) | 0 → 0 | not run |  |  |
 | eye | Bisector | REFUSE (Split.CutterNotSolid) | 2 (54.4 / 45.3) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (55.1 / 44.6) | 0 → 0 | not run |  |  |
 | eye | Bisector, solid | WARN | 2 (54.6 / 45.4) | 0 → 0 | WARN | 2 (55.2 / 44.8) | 0 → 0 | not run |  |  |
-| eye | Field | PASS | 2 (51.8 / 47.9) | 0 → 0 | PASS | 2 (52.7 / 47) | 0 → 0 | PASS | 2 (51.2 / 48.6) | 0 → 0 |
+| eye | Field | PASS | 2 (51.8 / 47.9) | 0 → 0 | PASS | 2 (52.7 / 47) | 0 → 0 | PASS | 2 (51.1 / 48.7) | 0 → 0 |
 | larynx_large | Loft | REFUSE (Split.CutterCrossesItself) | 1 (99.6) | 52 → 52 | REFUSE (Split.CutterCrossesItself) | 1 (99.6) | 98 → 98 | REFUSE (Split.CutterCrossesItself) | 1 (99.8) | 98 → 98 |
 | larynx_large | Sweep | REFUSE (Split.SealBreached) | 1 (99.9) | 1 → 1 | REFUSE (Split.SealBreached) | 1 (99.9) | 2 → 2 | not run |  |  |
 | larynx_large | Bisector | REFUSE (Split.CutterCrossesItself) | 2 (57.5 / 42.5) | 0 → 0 | REFUSE (Split.CutterCrossesItself) | 2 (57.3 / 42.7) | 1 → 1 | not run |  |  |
@@ -83,8 +87,8 @@ cavity it then cuts. On a rebuilt mould the two are one surface, which is how th
 | larynx_small | Sweep | REFUSE (Split.SealBreached) | 2 (57.5 / 42.2) | 0 → 0 | REFUSE (Split.SealBreached) | 2 (57.6 / 42.2) | 1 → 1 | not run |  |  |
 | larynx_small | Bisector | REFUSE (Split.CutterNotSolid) | 2 (56.3 / 43.4) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (56.5 / 43.2) | 1 → 1 | not run |  |  |
 | larynx_small | Bisector, solid | WARN | 2 (56.5 / 43.5) | 0 → 0 | REFUSE (Split.Specks) | 2 (56.7 / 43.3) | 1 → 1 | not run |  |  |
-| larynx_small | Field | PASS | 2 (52.6 / 47.2) | 0 → 0 | REFUSE (Split.Specks) | 2 (52.8 / 47) | 2 → 2 | REFUSE (Split.Specks) | 2 (51.3 / 48.5) | 2 → 2 |
-| nose | Loft | PASS | 2 (56.7 / 43.2) | 0 → 0 | PASS | 2 (55.7 / 44.2) | 0 → 0 | PASS | 2 (57.7 / 42.1) | 0 → 0 |
+| larynx_small | Field | PASS | 2 (52.6 / 47.2) | 0 → 0 | REFUSE (Split.Specks) | 2 (52.8 / 47) | 2 → 2 | REFUSE (Split.Specks) | 2 (51.4 / 48.5) | 2 → 2 |
+| nose | Loft | PASS | 2 (56.7 / 43.2) | 0 → 0 | PASS | 2 (55.7 / 44.2) | 0 → 0 | PASS | 2 (57.7 / 42.2) | 0 → 0 |
 | nose | Sweep | PASS | 2 (58.1 / 41.7) | 0 → 0 | PASS | 2 (57.2 / 42.7) | 0 → 0 | not run |  |  |
 | nose | Bisector | REFUSE (Split.CutterNotSolid) | 2 (57.4 / 42.5) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (56.4 / 43.4) | 0 → 0 | not run |  |  |
 | nose | Bisector, solid | PASS | 2 (57.5 / 42.5) | 0 → 0 | PASS | 2 (56.5 / 43.5) | 0 → 0 | not run |  |  |
@@ -141,7 +145,8 @@ and on larynx_small, the loft on larynx_small, and the solid bisector on both (f
 Each is a crumb of the cut, a fraction of a cubic millimetre. They are not bits of the mould: saved and
 rebuilt moulds are each one part. On larynx_large the crumb is in one place for four of the five
 parting meshes, and on larynx_small one place serves four meshes and the height field has two of its
-own; q-04 finds the same crumbs in the same places with the outer wall 14 to 16 mm further out. So they are
+own; q-04 finds the same crumbs in the same places with the outer wall 14 to 16 mm further out and
+the channels carried up through a thicker top. So they are
 made at the cavity or a channel and not at the outer wall. The loft, the sweep and the bisector go
 through a clearing pass, which takes larynx_small's loft from six to one; the height field and the
 solid bisector have none, and one crumb refuses the split. On the saved moulds, where the line is

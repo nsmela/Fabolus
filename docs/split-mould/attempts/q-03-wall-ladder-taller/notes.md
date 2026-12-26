@@ -102,6 +102,11 @@ larynx_large, 16.4 on chin, 15.8 on nose. It is thicker than the app's mould ste
 be set (15 mm at most; its default is 2.5 mm on a 5 mm base); that is recorded in q-01's list of
 defects under the mould and is not changed here.
 
+Found later (see q-04): like q-02, these rungs were recorded before the scorecard carried a fixture's
+air channels up with the wall, so on every rung here the channels stop inside the top and the cavity
+is closed. The picks were made on the outsides and the thickness of the halves, which that does not
+change.
+
 ## Kept
 
 Yes: sheets, files and the tool.

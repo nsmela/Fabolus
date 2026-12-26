@@ -16,7 +16,9 @@
 #                     the fixture, which has 2 mm. A share of the longest side of the body, such as
 #                     --wall 5% (wall, base and top each that share, never under 2.5 mm); a share and
 #                     millimetres more, such as --wall 1.5%+15; or millimetres as <wall>,<base> such as
-#                     --wall 5,5 (the base is used for the top too).
+#                     --wall 5,5 (the base is used for the top too). At offsets other than the
+#                     saved ones the fixture's air channels are carried up to end 2 mm above the new
+#                     top, as the app's mould view does when the wall is changed.
 #                     The same as setting FABOLUS_SCORECARD_WALL, which is passed through if set.
 #
 # Scorecard runs take most of the machine's free memory, so they are taken one at a time across every

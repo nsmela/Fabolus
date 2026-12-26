@@ -30,12 +30,26 @@
     "percentAsked": 1.5,
     "plusMmAsked": 15,
     "raisedToTheLeastWall": false,
-    "rebuildMs": 44,
+    "channels": {
+      "carriedUpToTheNewTop": true,
+      "endAboveTheTopMm": 2,
+      "savedLengthsMm": [
+        6.475,
+        19.3755,
+        16.9083
+      ],
+      "builtLengthsMm": [
+        20.897,
+        33.7975,
+        31.3303
+      ]
+    },
+    "rebuildMs": 50,
     "againstSaved": {
       "savedVolumeMm3": 200375.1,
-      "rebuiltVolumeMm3": 821941.2,
-      "volumeDifferenceMm3": 621566.1,
-      "volumeDifferencePct": 310.2013,
+      "rebuiltVolumeMm3": 820914.4,
+      "volumeDifferenceMm3": 620539.3,
+      "volumeDifferencePct": 309.6889,
       "savedBoundsMin": [
         -39.9643,
         -30.339,
@@ -58,34 +72,17 @@
       ],
       "boundsWorstDifferenceMm": 14.824,
       "savedTriangles": 7448,
-      "rebuiltTriangles": 7148,
-      "rebuiltOffSavedMeanMm": 2.04,
+      "rebuiltTriangles": 7154,
+      "rebuiltOffSavedMeanMm": 2.1951,
       "rebuiltOffSavedP99Mm": 20.7579,
       "rebuiltOffSavedMaxMm": 21.0121,
       "savedOffRebuiltMeanMm": 1.3288,
       "savedOffRebuiltP99Mm": 14.7727,
       "savedOffRebuiltMaxMm": 14.8908,
       "savedParts": 1,
-      "rebuiltParts": 2,
+      "rebuiltParts": 1,
       "savedPartsBeyondTheFirst": [],
-      "rebuiltPartsBeyondTheFirst": [
-        {
-          "volumeMm3": 30725.137,
-          "meanThicknessMm": 4.2534,
-          "speck": false,
-          "triangles": 6336,
-          "boundsMin": [
-            -38.4137,
-            -28.8003,
-            -46.2523
-          ],
-          "boundsMax": [
-            44.8414,
-            30.0175,
-            49.3408
-          ]
-        }
-      ]
+      "rebuiltPartsBeyondTheFirst": []
     },
     "mouldSizeMm": [
       115.4,
@@ -109,7 +106,7 @@
     "wallMm": 5.7292
   },
   "line": {
-    "traceMs": 831,
+    "traceMs": 787,
     "loops": 2,
     "wallRims": 2,
     "rims": 2,
@@ -260,20 +257,20 @@
       }
     },
     "mould": {
-      "areaMm2": 71653.5,
+      "areaMm2": 72186.1,
       "cavityAreaMm2": 13583.5,
-      "channelAreaMm2": 864,
-      "samples": 70100,
+      "channelAreaMm2": 1479.2,
+      "samples": 70570,
       "under1Mm2": 15.1,
-      "under1Pct": 0.0211,
+      "under1Pct": 0.0209,
       "under2Mm2": 22.3,
-      "under2Pct": 0.0311
+      "under2Pct": 0.0308
     },
-    "ms": 62
+    "ms": 52
   },
   "sweeps": {
     "MouldLoft": {
-      "surfaceMs": 34,
+      "surfaceMs": 32,
       "slopeWhole": {
         "areaMm2": 18163.8937,
         "medianDeg": 22.4,
@@ -282,29 +279,29 @@
         "pctPast45": 13.4
       },
       "slopeMating": {
-        "areaMm2": 11449.0444,
-        "medianDeg": 25.1,
+        "areaMm2": 11299.0032,
+        "medianDeg": 25.4,
         "p90Deg": 49.4,
         "maxDeg": 89.8,
-        "pctPast45": 13.4
+        "pctPast45": 13.6
       },
       "singleValued": {
         "surfaceSelfIntersections": 0,
-        "matingAreaMm2": 11449.0444,
+        "matingAreaMm2": 11299.0032,
         "againstAxisMm2": 0,
         "doubledOverMm2": 0,
         "passes": true
       },
       "dihedral": {
         "rippleAcrossRadialEdges": {
-          "edges": 4061,
+          "edges": 3987,
           "medianDeg": 1.5,
-          "p99Deg": 26.2,
+          "p99Deg": 26.5,
           "maxDeg": 50.9
         },
         "bendAcrossLoopEdges": {
-          "edges": 2799,
-          "medianDeg": 0.8,
+          "edges": 2766,
+          "medianDeg": 0.9,
           "p99Deg": 49.2,
           "maxDeg": 75.9
         }
@@ -410,15 +407,15 @@
         "selfIntersections": 0,
         "triangles": 16572
       },
-      "cutMs": 450,
+      "cutMs": 412,
       "pieces": {
         "componentsFirstCut": 8,
         "specksFirstCut": 6,
         "specksAfterClearing": 2,
         "substantial": 2,
         "sharesPct": [
-          51.4302,
-          48.4343
+          51.4208,
+          48.4453
         ],
         "watertight": [
           true,
@@ -468,9 +465,9 @@
         ]
       },
       "volume": {
-        "mouldMm3": 821941.1581,
-        "kerfMm3": 1113.3909,
-        "piecesMm3": 820827.7672,
+        "mouldMm3": 820914.3624,
+        "kerfMm3": 1099.3062,
+        "piecesMm3": 819815.0562,
         "errorMm3": -0,
         "errorPpm": -0
       },
@@ -509,27 +506,27 @@
         "halves": [
           {
             "name": "upper",
-            "areaMm2": 45455.4,
-            "matingAreaMm2": 11312,
-            "samples": 78969,
+            "areaMm2": 45505.9,
+            "matingAreaMm2": 11170.7,
+            "samples": 78563,
             "thin": {
-              "under1Mm2": 214,
-              "under1Pct": 0.4708,
-              "under1BySplitMm2": 210,
-              "under1BySplitPct": 0.4621,
-              "under2Mm2": 326.1,
-              "under2Pct": 0.7175,
-              "under2BySplitMm2": 319.5,
-              "under2BySplitPct": 0.7029,
+              "under1Mm2": 212,
+              "under1Pct": 0.4659,
+              "under1BySplitMm2": 208,
+              "under1BySplitPct": 0.4572,
+              "under2Mm2": 324.1,
+              "under2Pct": 0.7122,
+              "under2BySplitMm2": 317.5,
+              "under2BySplitPct": 0.6977,
               "under1BySplitAgainstCavityMm2": 111.7,
               "under1BySplitAgainstOuterWallMm2": 96.1,
-              "under1BySplitAgainstChannelMm2": 2.3,
+              "under1BySplitAgainstChannelMm2": 0.2,
               "under1BySplitBetweenMatingFacesMm2": 0,
               "under2BySplitAgainstCavityMm2": 125.6,
               "under2BySplitAgainstOuterWallMm2": 191.7,
-              "under2BySplitAgainstChannelMm2": 2.3,
+              "under2BySplitAgainstChannelMm2": 0.2,
               "under2BySplitBetweenMatingFacesMm2": 0,
-              "patchesBySplit": 11,
+              "patchesBySplit": 10,
               "worstPatchBySplit": {
                 "areaMm2": 79,
                 "medianMm": 0.5247,
@@ -547,24 +544,24 @@
                 124.4
               ],
               "longestSideMm": 124.4,
-              "wallAreaMm2": 39253.4,
-              "thinnestMm": 16.398,
-              "thinnestPctOfLongestSide": 13.1833,
+              "wallAreaMm2": 39264.3,
+              "thinnestMm": 16.4559,
+              "thinnestPctOfLongestSide": 13.2298,
               "thinnestAt": [
                 -47.2,
                 12.8,
                 -29.7
               ],
               "thinnestStretchMm2": 418.3,
-              "medianMm": 27.8962,
-              "medianPctOfLongestSide": 22.4273
+              "medianMm": 27.953,
+              "medianPctOfLongestSide": 22.473
             },
             "standUp": {
               "thinEnd": "top",
-              "thinEndAreaMm2": 2570.5,
+              "thinEndAreaMm2": 2536.2,
               "thickEndAreaMm2": 2647.1,
-              "thinEndOverThickEnd": 0.9711,
-              "volumeMm3": 398101.7,
+              "thinEndOverThickEnd": 0.9581,
+              "volumeMm3": 397694.8,
               "centreOfMass": [
                 11.5,
                 19.5,
@@ -585,7 +582,7 @@
                   "centreOfMassHeightMm": 60.2,
                   "footprintNarrowestMm": 42.6,
                   "centreOfMassInsideByMm": 19.4,
-                  "tippingDeg": 17.8,
+                  "tippingDeg": 17.9,
                   "tipsOverAt": [
                     6.8,
                     0.6,
@@ -607,10 +604,10 @@
                 },
                 {
                   "end": "top",
-                  "contactAreaMm2": 2570.5,
+                  "contactAreaMm2": 2536.2,
                   "flat": true,
                   "heightMm": 124.4,
-                  "centreOfMassHeightMm": 64.1,
+                  "centreOfMassHeightMm": 64.2,
                   "footprintNarrowestMm": 40.3,
                   "centreOfMassInsideByMm": 13.1,
                   "tippingDeg": 11.5,
@@ -636,18 +633,18 @@
               ],
               "standsOnAFlatEnd": true,
               "betterEnd": "base",
-              "tippingDeg": 17.8,
+              "tippingDeg": 17.9,
               "slenderness": 2.922,
               "footprintNarrowestMm": 42.6,
               "heightMm": 124.4
             },
             "roughness": {
               "measured": true,
-              "rmsMm": 0.0269,
-              "p99Mm": 0.1125,
+              "rmsMm": 0.0271,
+              "p99Mm": 0.1128,
               "maxMm": 0.4445,
-              "alongAxisRmsMm": 0.0373,
-              "alongAxisP99Mm": 0.1699,
+              "alongAxisRmsMm": 0.0375,
+              "alongAxisP99Mm": 0.1706,
               "unmeasuredPct": 0,
               "roughestLocalRmsMm": 0.221,
               "roughestAt": [
@@ -710,7 +707,7 @@
               "channelMouths": 0
             },
             "exit": {
-              "lengthMm": 503.6,
+              "lengthMm": 492.3,
               "unmeasuredMm": 0,
               "flushMm": 4.7,
               "smallestDeg": 56.8,
@@ -720,13 +717,13 @@
                 15.1,
                 -50.8
               ],
-              "medianDeg": 88.9,
+              "medianDeg": 89.1,
               "under30Mm": 0,
               "under30Pct": 0,
               "under45Mm": 0,
               "under45Pct": 0,
               "under60Mm": 43.1,
-              "under60Pct": 8.6,
+              "under60Pct": 8.8,
               "under45OnSideWallMm": 0,
               "under45OnTopOrBaseMm": 0,
               "stretchesUnder45": 0,
@@ -745,7 +742,7 @@
                 0,
                 43.1,
                 95.8,
-                126.6,
+                115.4,
                 187.1,
                 51,
                 0,
@@ -757,7 +754,7 @@
             "thinEnd": {
               "measured": true,
               "wallMm": 16.37,
-              "faceLeanAtThinEndDeg": 0.1,
+              "faceLeanAtThinEndDeg": -0.3,
               "pullLeanDeg": 1.6,
               "leastMm": 18.2165,
               "leastInWalls": 1.1128,
@@ -774,7 +771,7 @@
                 2.9,
                 61.5
               ],
-              "topMedianMm": 24.3466,
+              "topMedianMm": 26.2169,
               "baseMm": 19.489,
               "baseInWalls": 1.1905,
               "baseAt": [
@@ -804,39 +801,39 @@
               ],
               "acrossMm": 79.2,
               "lines": 10206,
-              "linesLeftOutForAChannel": 160
+              "linesLeftOutForAChannel": 305
             }
           },
           {
             "name": "lower",
-            "areaMm2": 48719.3,
-            "matingAreaMm2": 11338.3,
-            "samples": 83624,
+            "areaMm2": 48916.6,
+            "matingAreaMm2": 11197.7,
+            "samples": 83353,
             "thin": {
-              "under1Mm2": 102.6,
-              "under1Pct": 0.2106,
-              "under1BySplitMm2": 92.8,
-              "under1BySplitPct": 0.1906,
-              "under2Mm2": 166.4,
-              "under2Pct": 0.3416,
-              "under2BySplitMm2": 153.7,
-              "under2BySplitPct": 0.3155,
+              "under1Mm2": 110.2,
+              "under1Pct": 0.2253,
+              "under1BySplitMm2": 100.5,
+              "under1BySplitPct": 0.2054,
+              "under2Mm2": 169.3,
+              "under2Pct": 0.3462,
+              "under2BySplitMm2": 156.6,
+              "under2BySplitPct": 0.3202,
               "under1BySplitAgainstCavityMm2": 67.7,
               "under1BySplitAgainstOuterWallMm2": 0,
-              "under1BySplitAgainstChannelMm2": 25.2,
+              "under1BySplitAgainstChannelMm2": 32.8,
               "under1BySplitBetweenMatingFacesMm2": 0,
               "under2BySplitAgainstCavityMm2": 93.6,
               "under2BySplitAgainstOuterWallMm2": 0,
-              "under2BySplitAgainstChannelMm2": 60.1,
+              "under2BySplitAgainstChannelMm2": 63,
               "under2BySplitBetweenMatingFacesMm2": 0,
               "patchesBySplit": 6,
               "worstPatchBySplit": {
-                "areaMm2": 25,
-                "medianMm": 0.4688,
+                "areaMm2": 32.6,
+                "medianMm": 0.4858,
                 "at": [
-                  -25.7,
-                  0.3,
-                  37.7
+                  -26.3,
+                  0.2,
+                  37.6
                 ]
               }
             },
@@ -847,28 +844,28 @@
                 124.4
               ],
               "longestSideMm": 124.4,
-              "wallAreaMm2": 40460.1,
-              "thinnestMm": 16.8745,
-              "thinnestPctOfLongestSide": 13.5664,
+              "wallAreaMm2": 40660.4,
+              "thinnestMm": 16.8574,
+              "thinnestPctOfLongestSide": 13.5526,
               "thinnestAt": [
                 43.2,
                 -29.1,
                 -13.2
               ],
-              "thinnestStretchMm2": 403.7,
-              "medianMm": 32.5894,
-              "medianPctOfLongestSide": 26.2004
+              "thinnestStretchMm2": 398.4,
+              "medianMm": 32.4261,
+              "medianPctOfLongestSide": 26.0692
             },
             "standUp": {
               "thinEnd": "base",
               "thinEndAreaMm2": 4196,
-              "thickEndAreaMm2": 4272.6,
-              "thinEndOverThickEnd": 0.9821,
-              "volumeMm3": 422726.2,
+              "thickEndAreaMm2": 4225.3,
+              "thinEndOverThickEnd": 0.9931,
+              "volumeMm3": 422120.4,
               "centreOfMass": [
-                4.8,
+                4.9,
                 -10.1,
-                1
+                0.9
               ],
               "sizeMm": [
                 115.3,
@@ -907,13 +904,13 @@
                 },
                 {
                   "end": "top",
-                  "contactAreaMm2": 4272.6,
+                  "contactAreaMm2": 4225.3,
                   "flat": true,
                   "heightMm": 124.4,
-                  "centreOfMassHeightMm": 60.7,
+                  "centreOfMassHeightMm": 60.8,
                   "footprintNarrowestMm": 57.2,
                   "centreOfMassInsideByMm": 25,
-                  "tippingDeg": 22.4,
+                  "tippingDeg": 22.3,
                   "tipsOverAt": [
                     -4.9,
                     -33.3,
@@ -931,23 +928,23 @@
                       61.8
                     ]
                   ],
-                  "slenderness": 2.1728
+                  "slenderness": 2.1744
                 }
               ],
               "standsOnAFlatEnd": true,
               "betterEnd": "top",
-              "tippingDeg": 22.4,
-              "slenderness": 2.1728,
+              "tippingDeg": 22.3,
+              "slenderness": 2.1744,
               "footprintNarrowestMm": 57.2,
               "heightMm": 124.4
             },
             "roughness": {
               "measured": true,
-              "rmsMm": 0.0272,
-              "p99Mm": 0.1155,
-              "maxMm": 0.4535,
-              "alongAxisRmsMm": 0.0373,
-              "alongAxisP99Mm": 0.1697,
+              "rmsMm": 0.0276,
+              "p99Mm": 0.116,
+              "maxMm": 0.7164,
+              "alongAxisRmsMm": 0.0376,
+              "alongAxisP99Mm": 0.1708,
               "unmeasuredPct": 0,
               "roughestLocalRmsMm": 0.2245,
               "roughestAt": [
@@ -1010,7 +1007,7 @@
               "channelMouths": 0
             },
             "exit": {
-              "lengthMm": 501.9,
+              "lengthMm": 490.7,
               "unmeasuredMm": 0,
               "flushMm": 6.6,
               "smallestDeg": 63.5,
@@ -1020,7 +1017,7 @@
                 9.8,
                 61.8
               ],
-              "medianDeg": 90.5,
+              "medianDeg": 90.2,
               "under30Mm": 0,
               "under30Pct": 0,
               "under45Mm": 0,
@@ -1040,9 +1037,9 @@
                 0,
                 0,
                 0,
-                51.1,
-                193.9,
-                127.4,
+                49.8,
+                195.1,
+                116.2,
                 91.8,
                 37.9,
                 0,
@@ -1100,7 +1097,7 @@
               ],
               "acrossMm": 80.4,
               "lines": 10332,
-              "linesLeftOutForAChannel": 248
+              "linesLeftOutForAChannel": 482
             }
           }
         ],
@@ -1109,21 +1106,21 @@
           "lineHeightRangeMm": 43.3,
           "overshootMm": 0,
           "faceBendDegPer10Mm": 11.4,
-          "faceBendP90DegPer10Mm": 26.8,
+          "faceBendP90DegPer10Mm": 27,
           "lineBendDegPer10Mm": 21.6,
-          "faceOffFlatRmsMm": 12.0516,
-          "faceOffFlatMaxMm": 25.8424,
+          "faceOffFlatRmsMm": 12.0288,
+          "faceOffFlatMaxMm": 25.6124,
           "lineOffFlatRmsMm": 12.157,
           "lineOffFlatMaxMm": 26.4006
         },
         "wedge": {
           "pullOffSquareDeg": 1.6,
           "thinEndOverThickEnd": [
-            0.9711,
-            0.9821
+            0.9581,
+            0.9931
           ]
         },
-        "ms": 1197
+        "ms": 1075
       },
       "applied": {
         "succeeded": false,
@@ -1132,7 +1129,7 @@
       }
     },
     "HeightField": {
-      "surfaceMs": 314,
+      "surfaceMs": 293,
       "slopeWhole": {
         "areaMm2": 21709.5448,
         "medianDeg": 23,
@@ -1141,7 +1138,7 @@
         "pctPast45": 16.4
       },
       "slopeMating": {
-        "areaMm2": 11255.052,
+        "areaMm2": 11213.2075,
         "medianDeg": 23.3,
         "p90Deg": 42.3,
         "maxDeg": 77.7,
@@ -1149,20 +1146,20 @@
       },
       "singleValued": {
         "surfaceSelfIntersections": 0,
-        "matingAreaMm2": 11255.052,
+        "matingAreaMm2": 11213.2075,
         "againstAxisMm2": 0,
         "doubledOverMm2": 0,
         "passes": true
       },
       "dihedral": {
         "rippleAcrossRadialEdges": {
-          "edges": 14738,
+          "edges": 14646,
           "medianDeg": 0.8,
-          "p99Deg": 22.9,
+          "p99Deg": 23.2,
           "maxDeg": 65.3
         },
         "bendAcrossLoopEdges": {
-          "edges": 14528,
+          "edges": 14488,
           "medianDeg": 0.9,
           "p99Deg": 30.5,
           "maxDeg": 107.5
@@ -1312,15 +1309,15 @@
         "selfIntersections": 0,
         "triangles": 74816
       },
-      "cutMs": 319,
+      "cutMs": 316,
       "pieces": {
         "componentsFirstCut": 4,
         "specksFirstCut": 2,
         "specksAfterClearing": 2,
         "substantial": 2,
         "sharesPct": [
-          51.335,
-          48.5439
+          51.3551,
+          48.5241
         ],
         "watertight": [
           true,
@@ -1370,9 +1367,9 @@
         ]
       },
       "volume": {
-        "mouldMm3": 821941.1581,
-        "kerfMm3": 995.5897,
-        "piecesMm3": 820945.5683,
+        "mouldMm3": 820914.3624,
+        "kerfMm3": 991.5358,
+        "piecesMm3": 819922.8266,
         "errorMm3": -0,
         "errorPpm": -0
       },
@@ -1411,27 +1408,27 @@
         "halves": [
           {
             "name": "upper",
-            "areaMm2": 45756.4,
-            "matingAreaMm2": 11253.7,
-            "samples": 73852,
+            "areaMm2": 46024.6,
+            "matingAreaMm2": 11209.4,
+            "samples": 74012,
             "thin": {
-              "under1Mm2": 319.5,
-              "under1Pct": 0.6983,
-              "under1BySplitMm2": 315,
-              "under1BySplitPct": 0.6883,
-              "under2Mm2": 635.5,
-              "under2Pct": 1.3889,
-              "under2BySplitMm2": 628.7,
-              "under2BySplitPct": 1.3739,
+              "under1Mm2": 359.2,
+              "under1Pct": 0.7804,
+              "under1BySplitMm2": 354.6,
+              "under1BySplitPct": 0.7705,
+              "under2Mm2": 788.6,
+              "under2Pct": 1.7134,
+              "under2BySplitMm2": 781.7,
+              "under2BySplitPct": 1.6985,
               "under1BySplitAgainstCavityMm2": 243,
               "under1BySplitAgainstOuterWallMm2": 10.2,
-              "under1BySplitAgainstChannelMm2": 61.8,
+              "under1BySplitAgainstChannelMm2": 101.5,
               "under1BySplitBetweenMatingFacesMm2": 0,
               "under2BySplitAgainstCavityMm2": 507.2,
               "under2BySplitAgainstOuterWallMm2": 31.9,
-              "under2BySplitAgainstChannelMm2": 89.6,
+              "under2BySplitAgainstChannelMm2": 242.6,
               "under2BySplitBetweenMatingFacesMm2": 0,
-              "patchesBySplit": 11,
+              "patchesBySplit": 13,
               "worstPatchBySplit": {
                 "areaMm2": 170.1,
                 "medianMm": 0.4704,
@@ -1449,28 +1446,28 @@
                 124.4
               ],
               "longestSideMm": 124.4,
-              "wallAreaMm2": 39415.2,
-              "thinnestMm": 16.6272,
-              "thinnestPctOfLongestSide": 13.3675,
+              "wallAreaMm2": 39632.9,
+              "thinnestMm": 16.5412,
+              "thinnestPctOfLongestSide": 13.2984,
               "thinnestAt": [
                 -34.6,
                 -6.1,
                 6
               ],
               "thinnestStretchMm2": 450.3,
-              "medianMm": 29.2034,
-              "medianPctOfLongestSide": 23.4783
+              "medianMm": 29.2005,
+              "medianPctOfLongestSide": 23.4759
             },
             "standUp": {
               "thinEnd": "top",
-              "thinEndAreaMm2": 2635.7,
+              "thinEndAreaMm2": 2580.8,
               "thickEndAreaMm2": 3302,
-              "thinEndOverThickEnd": 0.7982,
-              "volumeMm3": 399002.3,
+              "thinEndOverThickEnd": 0.7816,
+              "volumeMm3": 398341.5,
               "centreOfMass": [
-                11.7,
+                11.6,
                 20.1,
-                -3.2
+                -3.3
               ],
               "sizeMm": [
                 114.5,
@@ -1484,7 +1481,7 @@
                   "contactAreaMm2": 3302,
                   "flat": true,
                   "heightMm": 124.4,
-                  "centreOfMassHeightMm": 59.4,
+                  "centreOfMassHeightMm": 59.3,
                   "footprintNarrowestMm": 42.4,
                   "centreOfMassInsideByMm": 21,
                   "tippingDeg": 19.5,
@@ -1509,13 +1506,13 @@
                 },
                 {
                   "end": "top",
-                  "contactAreaMm2": 2635.7,
+                  "contactAreaMm2": 2580.8,
                   "flat": true,
                   "heightMm": 124.4,
-                  "centreOfMassHeightMm": 64.9,
+                  "centreOfMassHeightMm": 65,
                   "footprintNarrowestMm": 36.8,
                   "centreOfMassInsideByMm": 12.5,
-                  "tippingDeg": 10.9,
+                  "tippingDeg": 10.8,
                   "tipsOverAt": [
                     9.4,
                     7.8,
@@ -1545,11 +1542,11 @@
             },
             "roughness": {
               "measured": true,
-              "rmsMm": 0.0253,
+              "rmsMm": 0.0254,
               "p99Mm": 0.1212,
               "maxMm": 0.6403,
               "alongAxisRmsMm": 0.0355,
-              "alongAxisP99Mm": 0.1728,
+              "alongAxisP99Mm": 0.173,
               "unmeasuredPct": 0,
               "roughestLocalRmsMm": 0.2629,
               "roughestAt": [
@@ -1569,9 +1566,9 @@
                 -2.1
               ],
               "sharpTurns": 65,
-              "sharpTurnsPer100Mm": 12.7403,
-              "zigzagDegPer100Mm": 463.1,
-              "turningDegPer100Mm": 818.8,
+              "sharpTurnsPer100Mm": 12.7396,
+              "zigzagDegPer100Mm": 463.5,
+              "turningDegPer100Mm": 819.1,
               "chains": 4,
               "fragments": 0,
               "fragmentsMm": 0,
@@ -1612,7 +1609,7 @@
               "channelMouths": 0
             },
             "exit": {
-              "lengthMm": 474.7,
+              "lengthMm": 472.5,
               "unmeasuredMm": 0,
               "flushMm": 5.4,
               "smallestDeg": 58.9,
@@ -1647,7 +1644,7 @@
                 0,
                 25.1,
                 60.5,
-                217.1,
+                214.9,
                 172.1,
                 0,
                 0,
@@ -1676,7 +1673,7 @@
                 1.7,
                 61.5
               ],
-              "topMedianMm": 26.644,
+              "topMedianMm": 27.6275,
               "baseMm": 22.8108,
               "baseInWalls": 1.3935,
               "baseAt": [
@@ -1706,31 +1703,31 @@
               ],
               "acrossMm": 80.4,
               "lines": 10332,
-              "linesLeftOutForAChannel": 149
+              "linesLeftOutForAChannel": 305
             }
           },
           {
             "name": "lower",
-            "areaMm2": 48327.3,
-            "matingAreaMm2": 11274,
-            "samples": 77179,
+            "areaMm2": 48503.1,
+            "matingAreaMm2": 11233.7,
+            "samples": 77309,
             "thin": {
-              "under1Mm2": 61,
-              "under1Pct": 0.1263,
-              "under1BySplitMm2": 53.7,
-              "under1BySplitPct": 0.111,
-              "under2Mm2": 130,
-              "under2Pct": 0.2689,
-              "under2BySplitMm2": 117.9,
-              "under2BySplitPct": 0.244,
-              "under1BySplitAgainstCavityMm2": 44.2,
+              "under1Mm2": 62.1,
+              "under1Pct": 0.1281,
+              "under1BySplitMm2": 54.8,
+              "under1BySplitPct": 0.113,
+              "under2Mm2": 132,
+              "under2Pct": 0.2722,
+              "under2BySplitMm2": 119.9,
+              "under2BySplitPct": 0.2473,
+              "under1BySplitAgainstCavityMm2": 43.9,
               "under1BySplitAgainstOuterWallMm2": 0,
-              "under1BySplitAgainstChannelMm2": 9.5,
-              "under1BySplitBetweenMatingFacesMm2": 0,
-              "under2BySplitAgainstCavityMm2": 98.6,
+              "under1BySplitAgainstChannelMm2": 10.6,
+              "under1BySplitBetweenMatingFacesMm2": 0.3,
+              "under2BySplitAgainstCavityMm2": 98.3,
               "under2BySplitAgainstOuterWallMm2": 0,
-              "under2BySplitAgainstChannelMm2": 18.9,
-              "under2BySplitBetweenMatingFacesMm2": 0.3,
+              "under2BySplitAgainstChannelMm2": 20.8,
+              "under2BySplitBetweenMatingFacesMm2": 0.8,
               "patchesBySplit": 7,
               "worstPatchBySplit": {
                 "areaMm2": 13.3,
@@ -1749,28 +1746,28 @@
                 124.4
               ],
               "longestSideMm": 124.4,
-              "wallAreaMm2": 41348.5,
-              "thinnestMm": 16.3686,
-              "thinnestPctOfLongestSide": 13.1596,
+              "wallAreaMm2": 41597,
+              "thinnestMm": 16.2655,
+              "thinnestPctOfLongestSide": 13.0768,
               "thinnestAt": [
-                49.3,
-                -38.3,
-                -9.1
+                50,
+                -37.6,
+                -8.7
               ],
-              "thinnestStretchMm2": 493.9,
-              "medianMm": 32.6825,
-              "medianPctOfLongestSide": 26.2753
+              "thinnestStretchMm2": 484.7,
+              "medianMm": 32.3546,
+              "medianPctOfLongestSide": 26.0117
             },
             "standUp": {
               "thinEnd": "base",
               "thinEndAreaMm2": 3542.3,
-              "thickEndAreaMm2": 4208.6,
-              "thinEndOverThickEnd": 0.8417,
-              "volumeMm3": 421943.2,
+              "thickEndAreaMm2": 4181,
+              "thinEndOverThickEnd": 0.8472,
+              "volumeMm3": 421581.3,
               "centreOfMass": [
                 4.7,
                 -10.7,
-                1.8
+                1.7
               ],
               "sizeMm": [
                 114.8,
@@ -1809,7 +1806,7 @@
                 },
                 {
                   "end": "top",
-                  "contactAreaMm2": 4208.6,
+                  "contactAreaMm2": 4181,
                   "flat": true,
                   "heightMm": 124.4,
                   "centreOfMassHeightMm": 60,
@@ -1845,11 +1842,11 @@
             },
             "roughness": {
               "measured": true,
-              "rmsMm": 0.0256,
-              "p99Mm": 0.1195,
-              "maxMm": 0.6162,
-              "alongAxisRmsMm": 0.0363,
-              "alongAxisP99Mm": 0.1722,
+              "rmsMm": 0.0263,
+              "p99Mm": 0.1215,
+              "maxMm": 0.9724,
+              "alongAxisRmsMm": 0.037,
+              "alongAxisP99Mm": 0.1733,
               "unmeasuredPct": 0,
               "roughestLocalRmsMm": 0.2574,
               "roughestAt": [
@@ -1875,8 +1872,8 @@
               "chains": 5,
               "fragments": 6,
               "fragmentsMm": 6,
-              "lipP10Deg": 62.2,
-              "lipMedianDeg": 98.2,
+              "lipP10Deg": 62.1,
+              "lipMedianDeg": 98.1,
               "pctOfEdgeLipUnder30Deg": 1.4,
               "pctOfEdgeLipUnder45Deg": 5.2,
               "offTracedMeanMm": 0.4008,
@@ -1889,7 +1886,7 @@
             },
             "land": {
               "lineMm": 500,
-              "pctOfLineEnclosed": 32.4,
+              "pctOfLineEnclosed": 32.6,
               "pctOfLineOffTheFace": 0,
               "minMm": 16.9525,
               "minAt": [
@@ -1898,7 +1895,7 @@
                 12
               ],
               "p10Mm": 18.4678,
-              "medianMm": 22.6969,
+              "medianMm": 22.6853,
               "pctOfLineUnder1Mm": 0,
               "pctOfLineUnder2Mm": 0
             },
@@ -1912,9 +1909,9 @@
               "channelMouths": 0
             },
             "exit": {
-              "lengthMm": 454.1,
+              "lengthMm": 453.1,
               "unmeasuredMm": 0,
-              "flushMm": 26.1,
+              "flushMm": 25.8,
               "smallestDeg": 76.8,
               "smallestOver1MmDeg": 76.8,
               "smallestAt": [
@@ -1944,7 +1941,7 @@
                 0,
                 0,
                 178.2,
-                194.8,
+                193.7,
                 57.3,
                 23.8,
                 0,
@@ -1972,7 +1969,7 @@
                 -8.1,
                 61.5
               ],
-              "topMedianMm": 36.2658,
+              "topMedianMm": 36.0052,
               "baseMm": 18.2288,
               "baseInWalls": 1.1135,
               "baseAt": [
@@ -2002,7 +1999,7 @@
               ],
               "acrossMm": 77.1,
               "lines": 9954,
-              "linesLeftOutForAChannel": 178
+              "linesLeftOutForAChannel": 297
             }
           }
         ],
@@ -2010,22 +2007,22 @@
           "faceHeightRangeMm": 44.6,
           "lineHeightRangeMm": 43.1,
           "overshootMm": 1.7,
-          "faceBendDegPer10Mm": 13.6,
-          "faceBendP90DegPer10Mm": 23.6,
+          "faceBendDegPer10Mm": 13.7,
+          "faceBendP90DegPer10Mm": 23.7,
           "lineBendDegPer10Mm": 21.6,
-          "faceOffFlatRmsMm": 10.1799,
-          "faceOffFlatMaxMm": 26.6933,
+          "faceOffFlatRmsMm": 10.1808,
+          "faceOffFlatMaxMm": 26.6699,
           "lineOffFlatRmsMm": 12.157,
           "lineOffFlatMaxMm": 26.4006
         },
         "wedge": {
           "pullOffSquareDeg": 3.9,
           "thinEndOverThickEnd": [
-            0.7982,
-            0.8417
+            0.7816,
+            0.8472
           ]
         },
-        "ms": 2579
+        "ms": 2389
       },
       "applied": {
         "succeeded": false,

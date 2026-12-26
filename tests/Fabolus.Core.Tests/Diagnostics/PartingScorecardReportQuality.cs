@@ -247,8 +247,17 @@ internal static partial class PartingScorecardReport
             md.AppendLine();
             md.AppendLine(
                 $"**The cavity is closed inside the rebuilt mould on {sealedIn.Count} of {cards.Count}: {string.Join(", ", sealedIn)}.** " +
-                "The mould is two parts, its outside and its cavity, with nothing joining them: the air channels are the ones the fixture was " +
-                "saved with, and they end that far below the top of a mould this thick. Only the offsets are changed by the rebuild.");
+                "The mould is two parts, its outside and its cavity, with nothing joining them: its air channels end that far below its top.");
+        }
+
+        // The channels of a mould built at other offsets are carried up with its top, as the app does.
+        var carried = cards.Where(c => Flag(c.Card["mould"]?["channels"], "carriedUpToTheNewTop") == true).ToList();
+        if (carried.Count > 0)
+        {
+            double above = Number(carried[0].Card["mould"]!["channels"]!, "endAboveTheTopMm") ?? double.NaN;
+            md.AppendLine();
+            md.AppendLine(Invariant(
+                $"Air channels: on {carried.Count} of {cards.Count} the fixture's channels were carried up to end {above:0.#} mm above the rebuilt mould, as the app's mould view does when the wall is changed. Saved and built lengths are under `mould.channels` in the body's file."));
         }
 
         if (inParts.Count > 0)

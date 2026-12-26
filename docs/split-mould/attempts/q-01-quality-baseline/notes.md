@@ -33,7 +33,9 @@ bodies of the scorecard's two recipes are untouched.
   across its thickness) and `<body>-halves-detail` (roughness map and close-ups of each half's worst places).
 - `PartingScorecardWall.cs`: `FABOLUS_SCORECARD_WALL` builds each mould again at another wall before
   anything is measured: `"5%"` (a share of the body's longest side), `"1.5%+15"` (a share and
-  millimetres), `"2,2"` (wall and base in millimetres), unset or `saved` for the mould as saved. A
+  millimetres), `"2,2"` (wall and base in millimetres), unset or `saved` for the mould as saved. At
+  offsets other than the saved ones the fixture's air channels are carried up to end 2 mm above the
+  new top, as the app's mould view does (`mould.channels`); at the saved offsets nothing is changed. A
   rebuilt mould is laid against the saved one under `mould.againstSaved` in the body's file.
 - `PartingScorecardLadder.cs`: the wall ladder (q-02, q-03).
 - `PartingScorecardReplay.cs`: which step of a fixture's history its saved mould and a replay part at (q-05).
@@ -140,21 +142,21 @@ folders writes this table.
 
 | body | sweep | as saved: verdict | pieces, % of mould | specks first cut → cleared | rebuilt at 2,2: verdict | pieces, % of mould | specks first cut → cleared | rebuilt at 1.5%+15: verdict | pieces, % of mould | specks first cut → cleared |
 |---|---|---|---|---|---|---|---|---|---|---|
-| chin | Loft | PASS | 2 (55.5 / 44.4) | 3 → 0 | PASS | 2 (55.5 / 44.4) | 1 → 0 | PASS | 2 (50.4 / 49.4) | 1 → 0 |
+| chin | Loft | PASS | 2 (55.5 / 44.4) | 3 → 0 | PASS | 2 (55.5 / 44.4) | 1 → 0 | PASS | 2 (50.3 / 49.5) | 1 → 0 |
 | chin | Sweep | WARN | 2 (52.3 / 47.6) | 0 → 0 | WARN | 2 (52.3 / 47.6) | 0 → 0 | not run |  |  |
 | chin | Bisector | REFUSE (Split.CutterNotSolid) | 2 (51.7 / 48.3) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (51.6 / 48.3) | 0 → 0 | not run |  |  |
 | chin | Bisector, solid | WARN | 2 (51.7 / 48.3) | 0 → 0 | WARN | 2 (51.6 / 48.4) | 0 → 0 | not run |  |  |
-| chin | Field | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (52.6 / 47.3) | 0 → 0 |
-| ear | Loft | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49) | 0 → 0 |
+| chin | Field | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (55.1 / 44.8) | 0 → 0 | PASS | 2 (52.5 / 47.4) | 0 → 0 |
+| ear | Loft | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49.1) | 0 → 0 |
 | ear | Sweep | PASS | 2 (54.8 / 45) | 0 → 0 | PASS | 2 (54.6 / 45.2) | 0 → 0 | not run |  |  |
 | ear | Bisector | REFUSE (Split.CutterNotSolid) | 2 (55.4 / 44.3) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (55.3 / 44.5) | 0 → 0 | not run |  |  |
 | ear | Bisector, solid | PASS | 2 (55.6 / 44.4) | 0 → 0 | PASS | 2 (55.4 / 44.6) | 0 → 0 | not run |  |  |
-| ear | Field | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49) | 0 → 0 |
-| eye | Loft | PASS | 2 (53.3 / 46.4) | 0 → 0 | PASS | 2 (54.3 / 45.4) | 0 → 0 | PASS | 2 (49.9 / 49.9) | 0 → 0 |
+| ear | Field | PASS | 2 (56.1 / 43.7) | 0 → 0 | PASS | 2 (56 / 43.8) | 0 → 0 | PASS | 2 (50.8 / 49.1) | 0 → 0 |
+| eye | Loft | PASS | 2 (53.3 / 46.4) | 0 → 0 | PASS | 2 (54.3 / 45.4) | 0 → 0 | PASS | 2 (50 / 49.8) | 0 → 0 |
 | eye | Sweep | PASS | 2 (53.4 / 46.3) | 0 → 0 | PASS | 2 (54 / 45.6) | 0 → 0 | not run |  |  |
 | eye | Bisector | REFUSE (Split.CutterNotSolid) | 2 (54.4 / 45.3) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (55.1 / 44.6) | 0 → 0 | not run |  |  |
 | eye | Bisector, solid | WARN | 2 (54.6 / 45.4) | 0 → 0 | WARN | 2 (55.2 / 44.8) | 0 → 0 | not run |  |  |
-| eye | Field | PASS | 2 (51.8 / 47.9) | 0 → 0 | PASS | 2 (52.7 / 47) | 0 → 0 | PASS | 2 (51.2 / 48.6) | 0 → 0 |
+| eye | Field | PASS | 2 (51.8 / 47.9) | 0 → 0 | PASS | 2 (52.7 / 47) | 0 → 0 | PASS | 2 (51.1 / 48.7) | 0 → 0 |
 | larynx_large | Loft | REFUSE (Split.CutterCrossesItself) | 1 (99.6) | 52 → 52 | REFUSE (Split.CutterCrossesItself) | 1 (99.6) | 98 → 98 | REFUSE (Split.CutterCrossesItself) | 1 (99.8) | 98 → 98 |
 | larynx_large | Sweep | REFUSE (Split.SealBreached) | 1 (99.9) | 1 → 1 | REFUSE (Split.SealBreached) | 1 (99.9) | 2 → 2 | not run |  |  |
 | larynx_large | Bisector | REFUSE (Split.CutterCrossesItself) | 2 (57.5 / 42.5) | 0 → 0 | REFUSE (Split.CutterCrossesItself) | 2 (57.3 / 42.7) | 1 → 1 | not run |  |  |
@@ -164,8 +166,8 @@ folders writes this table.
 | larynx_small | Sweep | REFUSE (Split.SealBreached) | 2 (57.5 / 42.2) | 0 → 0 | REFUSE (Split.SealBreached) | 2 (57.6 / 42.2) | 1 → 1 | not run |  |  |
 | larynx_small | Bisector | REFUSE (Split.CutterNotSolid) | 2 (56.3 / 43.4) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (56.5 / 43.2) | 1 → 1 | not run |  |  |
 | larynx_small | Bisector, solid | WARN | 2 (56.5 / 43.5) | 0 → 0 | REFUSE (Split.Specks) | 2 (56.7 / 43.3) | 1 → 1 | not run |  |  |
-| larynx_small | Field | PASS | 2 (52.6 / 47.2) | 0 → 0 | REFUSE (Split.Specks) | 2 (52.8 / 47) | 2 → 2 | REFUSE (Split.Specks) | 2 (51.3 / 48.5) | 2 → 2 |
-| nose | Loft | PASS | 2 (56.7 / 43.2) | 0 → 0 | PASS | 2 (55.7 / 44.2) | 0 → 0 | PASS | 2 (57.7 / 42.1) | 0 → 0 |
+| larynx_small | Field | PASS | 2 (52.6 / 47.2) | 0 → 0 | REFUSE (Split.Specks) | 2 (52.8 / 47) | 2 → 2 | REFUSE (Split.Specks) | 2 (51.4 / 48.5) | 2 → 2 |
+| nose | Loft | PASS | 2 (56.7 / 43.2) | 0 → 0 | PASS | 2 (55.7 / 44.2) | 0 → 0 | PASS | 2 (57.7 / 42.2) | 0 → 0 |
 | nose | Sweep | PASS | 2 (58.1 / 41.7) | 0 → 0 | PASS | 2 (57.2 / 42.7) | 0 → 0 | not run |  |  |
 | nose | Bisector | REFUSE (Split.CutterNotSolid) | 2 (57.4 / 42.5) | 0 → 0 | REFUSE (Split.CutterNotSolid) | 2 (56.4 / 43.4) | 0 → 0 | not run |  |  |
 | nose | Bisector, solid | PASS | 2 (57.5 / 42.5) | 0 → 0 | PASS | 2 (56.5 / 43.5) | 0 → 0 | not run |  |  |
@@ -251,7 +253,7 @@ the figure at the decided wall is given after an arrow.
    ladders were 18.4 mm on larynx_large, 14.9 on chin and 15.7 on nose, with 11.5, 11.2 and 10.5 mm
    turned down as still too thin, so the wall decided on is 15 mm and 1.5% of the body's longest side.
    At that wall the land is 15.8 to 20.3 mm, the height field's thinnest section 9 to 19% of the half on
-   six bodies (3 to 5.5% on chin and larynx_large, which is 2), and no half tips under 9°. *For the mould step:* the app's wall slider stops at
+   six bodies (3 to 5.8% on chin and larynx_large, which is 2), and no half tips under 9°. *For the mould step:* the app's wall slider stops at
    15.0 mm (it starts at 2.5 mm on a 5 mm base), and the decided rule gives 15.8 to 18.4 mm on these
    bodies, so none of the walls that were picked can be set in the app today. Nothing was changed there.
 2. **Halves that run out to a point.** chin and larynx_large on both meshes, scalp on the loft.
@@ -281,7 +283,7 @@ the figure at the decided wall is given after an arrow.
    it (the table is in q-05). So they are made at the cavity or a channel and not at the outer wall.
    The height-field path has no clearing pass, so one crumb refuses it. It
    happens at 2 mm and at the decided wall alike and not on the saved moulds, so it is the rebuild that
-   brings it out and not the wall (see 14). Nothing of it shows in a picture; it ranks here because a
+   brings it out and not the wall (see 15). Nothing of it shows in a picture; it ranks here because a
    refused split is no mould at all.
 4. **Knife edges where the mating face leaves the mould.** Every body as saved. *Number:* length of
    that curve under 60°, upper / lower: chin 174 / 106 mm → 54 / 59, larynx_large 99 / 173 → 79 / 140,
@@ -292,7 +294,7 @@ the figure at the decided wall is given after an arrow.
    whose pull is square and stay on the two whose pull leans, where they are the edges of the points in 2.
 5. **A feather lip along the parting line.** scalp's upper half all the way round, chin's lower half,
    larynx_large, larynx_small, eye. *Number:* under 1 mm made by the cut, against the cavity: scalp
-   552 mm² (loft 1145) → 686 (1179), chin 635 (696) → 740 (752), larynx_large 793 → 835, larynx_small
+   552 mm² (loft 1145) → 686 (1179), chin 635 (696) → 739 (752), larynx_large 793 → 835, larynx_small
    249 (160) → 287 (179), eye 57 (89) → 85 (95); lip under 30° along 28% of the edge on scalp's loft and
    26% on chin's field. *From:* the line and the surface. The line sits where the body's skin leaves it
    at a shallow angle to the parting surface, so one half gets a square shoulder and the other a blade.
@@ -319,17 +321,24 @@ the figure at the decided wall is given after an arrow.
     3 mm at a tight corner on chin (2.9 on the loft), eye (2.3) and scalp (2.4); on eye with a thin wedge
     beside it. *Number:* off the traced line, max. *From:* the surface and the cut, at a corner the
     line should not have had (so partly the line).
-12. **The split curves.** The line lies 8.7 (chin), 12.2 (larynx_small), 17.1 (scalp) and 21.4 mm
+12. **Thin skin beside an air channel.** eye, larynx_large and larynx_small as saved; ear and
+    test_bolus_standard's loft as well at the decided wall. A red or orange strip along a channel
+    where the mating face runs beside it and not across it. *Number:* under 1 mm made by the cut,
+    against a channel: eye 62 mm² (loft 5) → 54 (26), larynx_large 118 → 42, larynx_small 12 (loft 28)
+    → 112 (33), ear 0 → 5 (loft 16), test_bolus_standard's loft 1 → 14. *From:* the surface, which
+    takes no account of where the channels stand. A thicker top does not cure it: the channels are
+    longer under it and a face can run beside more of them.
+13. **The split curves.** The line lies 8.7 (chin), 12.2 (larynx_small), 17.1 (scalp) and 21.4 mm
     (larynx_large) RMS from any plane, against 1.8 to 4.1 mm on the other four, and the mating face is
     a bowl or a saddle to match. *Number:* line off flat RMS. The faces add little to it: face minus
     line is negative on every body but larynx_large (+1.7) and ear, and no face overshoots its line's
     range by more than 1.7 mm. *From:* the line, which is to say the body: a line round a body shaped
     like a shell is not flat. It is ranked low because nothing here is broken, not because it does not
     show; whether a curved split is acceptable at all is a decision and not a measurement.
-13. **Thin places the mould had before it was split.** Blue on the sheets: 345 to 2616 mm² under 2 mm,
+14. **Thin places the mould had before it was split.** Blue on the sheets: 345 to 2616 mm² under 2 mm,
     mostly the cavity's floor over a 2 mm base; under 1 mm only on eye (142 mm²) and nose (18).
     *Number:* the uncut mould's row under Thin parts. *From:* the mould. Gone at the decided wall.
-14. **A fixture's saved mould is not the mould its own history builds today.** Not a fault of any
+15. **A fixture's saved mould is not the mould its own history builds today.** Not a fault of any
     mould, and nothing of it shows in a picture: a fault of the test bed, and the reason the gates at
     2 mm built again are not the gates as saved. *Number:* `mould.againstSaved` in q-05: volume -0.8%
     (larynx_large) to +6.3% (eye), bounds up to 0.93 mm, the two surfaces 0.3 to 0.9 mm apart at the

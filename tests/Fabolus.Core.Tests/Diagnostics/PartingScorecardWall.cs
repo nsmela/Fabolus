@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using Fabolus.Core.Features.AirChannels;
 using Fabolus.Core.Features.Moulds;
 using Fabolus.Core.Features.PartingSplit;
 using Fabolus.Core.Geometry;
@@ -33,9 +34,13 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// </list>
 ///
 /// <para>
-/// Only the three offsets of the fixture's own mould definition change: its shape, its air channels
-/// and its trough are the ones it was saved with, and the body is the one the fixture holds. No
-/// fixture is touched. Unset (or <c>saved</c>), the saved mould is used as it always was. Either way
+/// The three offsets of the fixture's own mould definition change, and with them the length of its
+/// air channels, each carried up to end 2 mm above the new top as the app's mould view leaves them
+/// whenever the wall is changed. (Left at their saved lengths they stop inside a thicker top and the
+/// cavity is a closed void.) The mould's shape, its trough and where its channels stand are the ones
+/// it was saved with, and the body is the one the fixture holds. Asked for the offsets it already
+/// has, a fixture's history is replayed with nothing changed at all. No fixture is touched. Unset
+/// (or <c>saved</c>), the saved mould is used as it always was. Either way
 /// the wall the mould was built with, in millimetres and as a share of the body's and of the mould's
 /// longest side, is written into the body's file, the head of <c>scorecard.md</c> and the title of
 /// every sheet, so two runs cannot be mistaken for each other.
@@ -47,6 +52,9 @@ public partial class PartingScorecard
 
     /// <summary>A wall asked for as a share of the body is never thinner than this, which is the app's own default wall.</summary>
     private const double LeastWallOfAShareMm = 2.5;
+
+    /// <summary>How far above the top of the mould the app's mould view ends every air channel.</summary>
+    private const double ChannelClearanceMm = 2.0;
 
     /// <summary>A wall asked for: a share of the body's longest side with or without millimetres added, or millimetres alone.</summary>
     private sealed record WallAsk(string Text, double? Percent, double PlusMm, double WallMm, double BaseMm);
@@ -191,6 +199,27 @@ public partial class PartingScorecard
             _ => throw new NotSupportedException($"no offsets known for a {definition.GetType().Name}"),
         };
 
+        // The channels go up with the top, as they do in the app. At the fixture's own offsets they
+        // are left alone, so that those offsets replay the history exactly as it was saved.
+        bool sameOffsets = Offsets(definition).All(entry => Equals(entry.Value, Offsets(resized)[entry.Key]));
+        var savedLengths = ChannelLengths(definition);
+        if (!sameOffsets && definition.AirChannels.Count > 0)
+        {
+            var shellAtWall = resized.Generate(_engine, body.Value);
+            if (shellAtWall.IsFailure)
+                throw new InvalidOperationException($"the mould's shell at wall {wall:0.##}, base {@base:0.##} cannot be built: {shellAtWall.Error.Description}");
+
+            resized = WithChannelsUpTo(resized, BoundsOf(shellAtWall.Value).Max.Z);
+        }
+
+        about["channels"] = new Dictionary<string, object?>
+        {
+            ["carriedUpToTheNewTop"] = !sameOffsets && definition.AirChannels.Count > 0,
+            ["endAboveTheTopMm"] = ChannelClearanceMm,
+            ["savedLengthsMm"] = savedLengths,
+            ["builtLengthsMm"] = ChannelLengths(resized),
+        };
+
         // The fixture's own history, replayed with the one command changed. Everything before the
         // mould is the body, and comes back as the same mesh the saved mould's body does: a history
         // is remembered against its base, so the part the two share is computed once.
@@ -216,6 +245,43 @@ public partial class PartingScorecard
             mould.Value, rebuiltRecord, resized, true, wall, ask.Percent, ask.PlusMm, raised, bodyLongest, builtMax - builtMin, about,
             Label(resized, ask, bodyLongest, rebuilt: true));
     }
+
+    /// <summary>
+    /// The definition with every air channel ending <see cref="ChannelClearanceMm"/> above a mould whose
+    /// top is at <paramref name="mouldTopZ"/>. This is what the app's mould view does to its channels
+    /// whenever the wall is changed; a history replayed with other offsets does not do it of itself.
+    /// </summary>
+    private static MouldDefinition WithChannelsUpTo(MouldDefinition definition, double mouldTopZ)
+    {
+        // Never shorter than the channel's own tip, which is the app's rule too.
+        float Length(double startZ, double tipLengthMm) => (float)Math.Max(mouldTopZ + ChannelClearanceMm - startZ, tipLengthMm);
+
+        return definition with
+        {
+            AirChannels = definition.AirChannels
+                .Select(channel => channel with
+                {
+                    DomainModel = channel.DomainModel switch
+                    {
+                        StraightAirChannel straight => straight with { TotalLength = Length(straight.StartPoint.Z, channel.TipLength) },
+                        AngledAirChannel angled => angled with { TotalLength = Length(angled.StartPoint.Z, channel.TipLength) },
+                        PaintedAirChannel { Path.Count: > 0 } painted => painted with { TotalLength = Length(painted.Path[0].Z, channel.TipLength) },
+                        var other => other,
+                    },
+                })
+                .ToList(),
+        };
+    }
+
+    private static double[] ChannelLengths(MouldDefinition definition) => definition.AirChannels
+        .Select(channel => channel.DomainModel switch
+        {
+            StraightAirChannel straight => R(straight.TotalLength),
+            AngledAirChannel angled => R(angled.TotalLength),
+            PaintedAirChannel painted => R(painted.TotalLength),
+            _ => 0.0,
+        })
+        .ToArray();
 
     /// <summary>
     /// The mould before the body and the channels were taken out of it, or null if it cannot be built:
