@@ -531,6 +531,7 @@ internal sealed class HeightFieldSeam
 
         var leanU = leaning ? new double[count] : null;
         var leanV = leaning ? new double[count] : null;
+        var leanShare = leaning ? new double[count] : null;
         for (int n = 0; n < count; n++)
         {
             if (_near[n] > band) continue;
@@ -563,11 +564,12 @@ internal sealed class HeightFieldSeam
             double weight = _near[n] <= leanFrom ? 1.0 : 0.5 * (1.0 + Math.Cos(Math.PI * (_near[n] - leanFrom) / (_reach - leanFrom)));
             leanU![n] = weight * gu[n];
             leanV![n] = weight * gv[n];
+            leanShare![n] = weight;
         }
 
         return new HeightFieldLimits
         {
-            Top = limits.Top, Bottom = limits.Bottom, LeanU = leanU, LeanV = leanV,
+            Top = limits.Top, Bottom = limits.Bottom, LeanU = leanU, LeanV = leanV, LeanShare = leanShare,
             CutLength = cutLength, CutHeight = cutHeight, WallLow = limits.WallLow, WallHigh = limits.WallHigh,
             MouldLow = limits.MouldLow, MouldHigh = limits.MouldHigh, RunU = limits.RunU, RunV = limits.RunV,
         };

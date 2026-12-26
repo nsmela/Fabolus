@@ -101,6 +101,48 @@ public class HeightFieldBlockTests
     }
 
     [Fact]
+    public void Solve_ToldTheSlopeTheSurfaceRunsAt_KeepsItWhereNoOtherSlopeIsAsked_AndGivesItUpWhereOneIs()
+    {
+        // The first column held at nought, and the surface told to run at four in ten. Another slope
+        // asked in part of the grid only must not take the run away from the rest of it.
+        int nu = 49, nv = 17;
+        var layout = new HeightFieldGrid
+        {
+            Axis = Vector3.UnitZ, U = Vector3.UnitX, V = Vector3.UnitY, U0 = 0.0, V0 = 0.0, Cell = 1.0,
+            Nu = nu, Nv = nv, Heights = new double[nu * nv],
+        };
+
+        var top = new double[nu * nv];
+        var bottom = new double[nu * nv];
+        Array.Fill(top, double.PositiveInfinity);
+        Array.Fill(bottom, double.NegativeInfinity);
+        for (int j = 0; j < nv; j++) top[j * nu] = bottom[j * nu] = 0.0;
+
+        // No slope asked anywhere, and said so: the run is kept.
+        var kept = HeightFieldParting.Solve(
+            layout,
+            new HeightFieldLimits
+            {
+                Top = top, Bottom = bottom, RunU = 0.4,
+                LeanU = new double[nu * nv], LeanV = new double[nu * nv], LeanShare = new double[nu * nv],
+            },
+            HeightFieldOptions.Default, start: 0.0);
+
+        // A level surface asked for in full everywhere: the run gives way to it, as far as the asking goes.
+        var level = HeightFieldParting.Solve(
+            layout,
+            new HeightFieldLimits { Top = top, Bottom = bottom, RunU = 0.4, LeanU = new double[nu * nv], LeanV = new double[nu * nv] },
+            HeightFieldOptions.Default, start: 0.0);
+
+        // A slope asked is weighed against the run and not laid down, so the second is not level to
+        // the last tenth; it is a good deal nearer level than the run.
+        int row = nv / 2;
+        for (int i = 0; i <= 40; i += 8)
+            kept.Heights[(row * nu) + i].Should().BeApproximately(0.4 * i, 0.05, $"{i} mm from the held column, nothing asked");
+        level.Heights[(row * nu) + 40].Should().BeLessThan(0.6 * kept.Heights[(row * nu) + 40]);
+    }
+
+    [Fact]
     public void RunOf_ABlock_IsTheLesserSlope_AlongTheBlockWhenTheAxisLiesAcrossIt_AndAcrossItWhenTheAxisLiesAlong()
     {
         // A block carried up z. An axis 25 degrees off square to it: the surface that runs along the

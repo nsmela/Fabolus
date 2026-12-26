@@ -220,6 +220,14 @@ public sealed class HeightFieldLimits
     public double[]? LeanV { get; init; }
 
     /// <summary>
+    /// How much of a slope is asked at each node, from nought where none is to one where
+    /// <see cref="LeanU"/> and <see cref="LeanV"/> are asked in full, or null where they are asked in
+    /// full everywhere. A surface that runs at a slope of its own (<see cref="RunU"/>) keeps that slope
+    /// where nothing is asked, and gives it up only as far as something is.
+    /// </summary>
+    public double[]? LeanShare { get; init; }
+
+    /// <summary>
     /// A second pair of limits that gives way to the first: the surface keeps over
     /// <see cref="WallLow"/> and under <see cref="WallHigh"/> wherever <see cref="Top"/> and
     /// <see cref="Bottom"/> let it. Null for none.
@@ -482,12 +490,15 @@ public static class HeightFieldParting
             return moved;
         }
 
+        // A slope asked in part is asked against the plane in the same part: where none is asked the
+        // surface keeps the plane's own, and is not asked to lie level instead.
+        double[]? share = limits.LeanShare;
         double[]? Slopes(double[]? asked, double run)
         {
             if (asked is null) return null;
 
             var moved = (double[])asked.Clone();
-            for (int n = 0; n < moved.Length; n++) moved[n] -= run;
+            for (int n = 0; n < moved.Length; n++) moved[n] -= (share is null ? 1.0 : share[n]) * run;
             return moved;
         }
 
@@ -511,6 +522,7 @@ public static class HeightFieldParting
         {
             Top = Heights(limits.Top)!, Bottom = Heights(limits.Bottom)!,
             LeanU = Slopes(limits.LeanU, limits.RunU), LeanV = Slopes(limits.LeanV, limits.RunV),
+            LeanShare = limits.LeanShare,
             WallLow = Heights(limits.WallLow), WallHigh = Heights(limits.WallHigh),
             CutLength = limits.CutLength, CutHeight = cut,
             MouldLow = Heights(limits.MouldLow), MouldHigh = Heights(limits.MouldHigh),
@@ -679,6 +691,7 @@ public static class HeightFieldParting
         return new HeightFieldLimits
         {
             Top = limits.Top, Bottom = limits.Bottom, LeanU = limits.LeanU, LeanV = limits.LeanV,
+            LeanShare = limits.LeanShare,
             CutLength = limits.CutLength, CutHeight = limits.CutHeight, WallLow = low, WallHigh = high,
         };
     }
@@ -710,6 +723,7 @@ public static class HeightFieldParting
         return new HeightFieldLimits
         {
             Top = limits.Top, Bottom = limits.Bottom, LeanU = limits.LeanU, LeanV = limits.LeanV,
+            LeanShare = limits.LeanShare,
             CutLength = limits.CutLength, CutHeight = limits.CutHeight,
             WallLow = limits.WallLow, WallHigh = limits.WallHigh,
             MouldLow = low, MouldHigh = high, RunU = run.Dot(layout.U), RunV = run.Dot(layout.V),

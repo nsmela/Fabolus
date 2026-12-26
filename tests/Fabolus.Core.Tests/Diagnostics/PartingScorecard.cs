@@ -208,6 +208,12 @@ public partial class PartingScorecard
         // square, as the view has it. FABOLUS_HEIGHTFIELD_SQUARE=0 scores the surface that lies level
         // across the parting axis out to the edge of the grid.
         HeightFieldLeaveSquare = Setting("FABOLUS_HEIGHTFIELD_SQUARE", 1.0) != 0.0,
+
+        // The slope the surface leaves the line at: left to the membrane, as the view has it.
+        // FABOLUS_HEIGHTFIELD_LAUNCH (degrees) and FABOLUS_HEIGHTFIELD_LAUNCH_REACH (mm) score a surface
+        // asked to leave along the skin's normal instead.
+        HeightFieldLaunchDeg = Setting("FABOLUS_HEIGHTFIELD_LAUNCH", 0.0),
+        HeightFieldLaunchReachMm = Setting("FABOLUS_HEIGHTFIELD_LAUNCH_REACH", 0.0),
         Thickening = PartingMeshThickening.ExtrudeFacingFolds,
         // The centre is left at the mean, as the view leaves it: the other choice moves it on
         // larynx_large alone, which the loft does not part either way.
