@@ -39,7 +39,11 @@ public class PartingCutterCrossingStudy
         PullDirection = Vector3.UnitY,
         Fairing = Environment.GetEnvironmentVariable("FABOLUS_LINE_FAIRING") == "off"
             ? null
-            : PartingLineFairingOptions.Default,
+            : PartingLineFairingOptions.Default with
+            {
+                BackwardStepMm = double.Parse(
+                    Environment.GetEnvironmentVariable("FABOLUS_BACKWARD_STEP") ?? "1", System.Globalization.CultureInfo.InvariantCulture),
+            },
     };
 
     /// <summary>The loft as the view asks for it.</summary>

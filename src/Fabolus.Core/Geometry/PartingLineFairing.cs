@@ -90,6 +90,23 @@ public sealed record PartingLineFairingOptions
     /// <summary>How many rounds the solve may take. It stops early once nothing moves.</summary>
     public int MaxIterations { get; init; } = 400;
 
+    /// <summary>
+    /// The longest step backwards that is closed up, in mm; zero, the default, leaves every step as it
+    /// is. Seen along the outer loop's own best-fit normal a line goes once round its centroid, and
+    /// where it climbs steeply a sample can land a fraction of a millimetre behind the one before it.
+    /// The two samples of such a step are moved apart along the line until the second is level with
+    /// the first.
+    ///
+    /// <para>
+    /// A surface swept outward from the line folds over on itself along the whole of such a step,
+    /// however short it is, and the only other way to be rid of the fold is to look at the line from
+    /// somewhere else: on one saved body a step of 0.4 mm moved the pull axis thirteen degrees. A
+    /// step longer than this is the shape of the line - a horseshoe runs backwards for most of a turn
+    /// - and is left alone.
+    /// </para>
+    /// </summary>
+    public double BackwardStepMm { get; init; }
+
     public static PartingLineFairingOptions Default { get; } = new();
 }
 
@@ -191,11 +208,183 @@ public static class PartingLineFairing
     {
         if (line is null) return line!;
 
+        options ??= PartingLineFairingOptions.Default;
+
         var faired = new List<IReadOnlyList<Vector3>>(line.Loops.Count);
         foreach (var loop in line.Loops)
             faired.Add(Fair(loop.ToArray(), Nearest(loop, bands), out _, options, projector));
 
+        // The outer loop is the one a pull axis is read from and a surface is swept round.
+        if (options.BackwardStepMm > 0.0 && faired.Count > 0)
+            faired[0] = WithoutBackwardSteps(faired[0], options.BackwardStepMm, options.SurfaceToleranceMm > 0.0 ? null : projector, out _);
+
         return new PartingLine(faired);
+    }
+
+    /// <summary>How far past level the two ends of a closed step are put, in mm, so that they stay past it.</summary>
+    private const double PastLevelMm = 0.05;
+
+    /// <summary>How finely the place where a step backwards closes is looked for along the line, in mm.</summary>
+    private const double CloseStepMm = 0.05;
+
+    /// <summary>
+    /// A closed loop with its short backward steps closed up - see
+    /// <see cref="PartingLineFairingOptions.BackwardStepMm"/>. Backwards is round the loop's centroid
+    /// as seen along its best-fit normal, against the way the loop as a whole goes.
+    ///
+    /// <para>
+    /// A step is closed by moving its two samples apart along the line they are on - the first back
+    /// the way it came, the second on - by the same distance, and no further than it takes for the
+    /// second to be level with the first. The line between them is then one longer step that does not
+    /// go backwards. The <see cref="SpacedWith"/> samples either side make room along the line they
+    /// already draw - each step gives up length in proportion to what it has over the shortest a
+    /// step may be - so that no step is left short, and nothing further off is touched.
+    /// </para>
+    ///
+    /// <para>
+    /// A step that will not close this way is left: one among others that go backwards, or one whose
+    /// samples would have to go further than the room the samples beside them leave.
+    /// </para>
+    /// </summary>
+    /// <param name="projector">Puts each moved sample back on the body, or null to leave it on the line it was moved along.</param>
+    /// <param name="closed">How many steps were closed.</param>
+    public static IReadOnlyList<Vector3> WithoutBackwardSteps(
+        IReadOnlyList<Vector3> loop, double longestMm, ISurfaceProjector? projector, out int closed)
+    {
+        closed = 0;
+        int n = loop.Count;
+        if (n < 4 * (SpacedWith + 1) || longestMm <= 0.0) return loop;
+
+        var normal = PartingAxisFit.FittedNormal(loop);
+        if (normal == Vector3.Zero) return loop;
+
+        var u = Math.Abs(normal.X) < 0.9 ? normal.Cross(Vector3.UnitX).Normalize() : normal.Cross(Vector3.UnitY).Normalize();
+        var v = normal.Cross(u);
+
+        var points = loop.ToArray();
+        var centre = Vector3.Zero;
+        double perimeter = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+            centre += points[i];
+            perimeter += points[i].DistanceTo(points[(i + 1) % n]);
+        }
+
+        centre /= n;
+        double shortest = ShortestStepShare * perimeter / n;
+
+        double Bearing(Vector3 p) => Math.Atan2((p - centre).Dot(v), (p - centre).Dot(u));
+        static double Wrap(double angle) => angle - (Math.Tau * Math.Round(angle / Math.Tau));
+
+        double turning = 0.0;
+        for (int i = 0; i < n; i++) turning += Wrap(Bearing(points[(i + 1) % n]) - Bearing(points[i]));
+        double way = turning >= 0.0 ? 1.0 : -1.0;
+
+        double Forward(Vector3 from, Vector3 to) => way * Wrap(Bearing(to) - Bearing(from));
+        int At(int i) => ((i % n) + n) % n;
+
+        const int reach = SpacedWith;
+        var before = new Vector3[reach + 1];
+        var after = new Vector3[reach + 1];
+        var run = new Vector3[(2 * reach) + 2];
+
+        for (int pass = 0; pass < 4; pass++)
+        {
+            bool any = false;
+            for (int i = 0; i < n; i++)
+            {
+                int j = At(i + 1);
+                double step = Forward(points[i], points[j]);
+                if (step >= 0.0) continue;
+
+                var arm = points[j] - centre;
+                double radius = Math.Sqrt(Math.Pow(arm.Dot(u), 2.0) + Math.Pow(arm.Dot(v), 2.0));
+                if (radius < 1e-6 || -step * radius > longestMm) continue;
+
+                // The line either side of the step, each read away from it: before[0] is the step's
+                // first sample and before[reach] the last sample left alone that way.
+                for (int k = 0; k <= reach; k++)
+                {
+                    before[k] = points[At(i - k)];
+                    after[k] = points[At(j + k)];
+                }
+
+                double room = Math.Min(Room(before, shortest), Room(after, shortest));
+                double level = PastLevelMm / radius;
+
+                bool done = false;
+                for (double apart = CloseStepMm; apart <= room && !done; apart += CloseStepMm)
+                {
+                    // run: the samples from the one left alone before the step to the one left alone
+                    // after it, in the loop's own order.
+                    for (int k = 0; k < reach; k++)
+                    {
+                        run[reach - k] = OnTheBody(MovedAlong(before, apart, k, shortest));
+                        run[reach + 1 + k] = OnTheBody(MovedAlong(after, apart, k, shortest));
+                    }
+
+                    run[0] = before[reach];
+                    run[^1] = after[reach];
+
+                    if (Forward(run[reach], run[reach + 1]) < level) continue;
+
+                    done = true;
+                    for (int k = 0; k + 1 < run.Length && done; k++) done = Forward(run[k], run[k + 1]) > 0.0;
+                }
+
+                if (!done) continue;
+
+                for (int k = 0; k < reach; k++)
+                {
+                    points[At(i - k)] = run[reach - k];
+                    points[At(j + k)] = run[reach + 1 + k];
+                }
+
+                closed++;
+                any = true;
+            }
+
+            if (!any) break;
+        }
+
+        return closed == 0 ? loop : points;
+
+        Vector3 OnTheBody(Vector3 point) => projector is null ? point : projector.Project(point);
+
+        // How far the first sample of a stretch can be moved along it: what its steps have between
+        // them over the shortest a step may be.
+        static double Room(Vector3[] line, double shortest)
+        {
+            double room = 0.0;
+            for (int k = 0; k + 1 < line.Length; k++) room += Math.Max(0.0, line[k].DistanceTo(line[k + 1]) - shortest);
+            return room;
+        }
+
+        // Where sample k of a stretch goes when its first sample is moved `apart` along it and its
+        // last stays: every step gives up length in proportion to what it has over the shortest.
+        static Vector3 MovedAlong(Vector3[] line, double apart, int k, double shortest)
+        {
+            double room = Room(line, shortest);
+            if (room <= 0.0) return line[k];
+
+            double target = apart;
+            for (int s = 0; s < k; s++)
+            {
+                double piece = line[s].DistanceTo(line[s + 1]);
+                target += piece - (apart * Math.Max(0.0, piece - shortest) / room);
+            }
+
+            for (int s = 0; s + 1 < line.Length; s++)
+            {
+                double piece = line[s].DistanceTo(line[s + 1]);
+                if (target <= piece || s + 2 == line.Length)
+                    return piece < 1e-12 ? line[s] : line[s].LerpTo(line[s + 1], Math.Min(1.0, target / piece));
+
+                target -= piece;
+            }
+
+            return line[^1];
+        }
     }
 
     /// <summary>Fairs one loop.</summary>

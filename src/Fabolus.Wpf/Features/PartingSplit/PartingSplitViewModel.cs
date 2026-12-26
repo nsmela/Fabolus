@@ -76,7 +76,13 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
         // New work gets the traced line made fair: on the body, in the middle half of the rim wall,
         // and without the wobble a trace on a coarse mesh leaves in it. Set here and not as the
         // record's default, so a split saved before this replays the line it was saved with.
-        Fairing = PartingLineFairingOptions.Default,
+        //
+        // Where a sample lands a fraction of a millimetre behind the one before it, seen along the
+        // line's own normal, the two are moved apart along the line until they are level. A surface
+        // swept round the line folds over on such a step, and the pull is taken along that normal
+        // unless another direction is clearly better - see PartingAxisFit - so the step has to go
+        // from the line.
+        Fairing = PartingLineFairingOptions.Default with { BackwardStepMm = 1.0 },
     };
 
     /// <summary>The line as edited, or null while it is still the one that was computed.</summary>

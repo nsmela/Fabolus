@@ -35,7 +35,9 @@ public class PartingLineFairingFeatureTests
         PullDirection = Vector3.UnitY,
     };
 
-    private static PartingLineParameters Faired => Traced with { Fairing = PartingLineFairingOptions.Default };
+    /// <summary>The fairing the view asks for.</summary>
+    private static PartingLineParameters Faired =>
+        Traced with { Fairing = PartingLineFairingOptions.Default with { BackwardStepMm = 1.0 } };
 
     private BodyMesh Body(string file) => _sut.GetBodyMesh(
         SavedMoulds.Mould(SavedMoulds.Open(_engine, _fixture.GetAssetPath("3mf/" + file)).Value).Value).Value;
@@ -121,14 +123,38 @@ public class PartingLineFairingFeatureTests
         var body = Body(file);
 
         var traced = Line(body, Traced);
-        var faired = Line(body, Faired);
+        var faired = Line(body, Traced with { Fairing = PartingLineFairingOptions.Default });
+        var asked = Line(body, Faired);
 
         for (int l = 0; l < traced.Loops.Count; l++)
         {
+            // Sample by sample, for the fairing alone.
             var moved = traced.Loops[l].Zip(faired.Loops[l], (a, b) => a.DistanceTo(b)).ToArray();
             moved.Average().Should().BeLessThan(0.25, "the wobble taken out is a few tenths of a millimetre");
             moved.Max().Should().BeLessThan(2.0, "and nowhere is the line somewhere else on the rim");
+
+            // The view's line also has its short steps backwards closed, and that moves a sample along
+            // the line: further from where that sample was traced, no further from the trace. So this
+            // one is measured to the traced line and not to the sample of the same number.
+            var off = asked.Loops[l].Select(p => DistanceToLoop(p, traced.Loops[l])).ToArray();
+            off.Average().Should().BeLessThan(0.25, "the view's line is the faired one but for the steps it closes");
+            off.Max().Should().BeLessThan(2.0, "and it is nowhere somewhere else on the rim either");
         }
+    }
+
+    private static double DistanceToLoop(Vector3 point, IReadOnlyList<Vector3> loop)
+    {
+        double least = double.MaxValue;
+        for (int i = 0; i < loop.Count; i++)
+        {
+            var from = loop[i];
+            var along = loop[(i + 1) % loop.Count] - from;
+            double length = along.LengthSquared;
+            double share = length < 1e-18 ? 0.0 : Math.Clamp((point - from).Dot(along) / length, 0.0, 1.0);
+            least = Math.Min(least, point.DistanceTo(from + (along * share)));
+        }
+
+        return least;
     }
 
     [Theory]
@@ -254,7 +280,7 @@ public class PartingLineFairingFeatureTests
     // ---------------------------------------------------------------- a line allowed off the facets
 
     private static PartingLineParameters Floating(double mm) =>
-        Traced with { Fairing = PartingLineFairingOptions.Default with { SurfaceToleranceMm = mm } };
+        Traced with { Fairing = PartingLineFairingOptions.Default with { SurfaceToleranceMm = mm, BackwardStepMm = 1.0 } };
 
     [Theory]
     [InlineData("chin.3mf")]

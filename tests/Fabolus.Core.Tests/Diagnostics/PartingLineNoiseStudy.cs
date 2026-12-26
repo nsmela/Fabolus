@@ -397,7 +397,8 @@ public class PartingLineNoiseStudy
     /// The traced line and the faired one on the same body, whole and close in on the traced line's
     /// sharpest turns: each spot looked at straight onto the rim wall, where steering shows, and along
     /// the wall, where riding the facets does. Written to FABOLUS_FAIRING_DIR; the setting is
-    /// FABOLUS_FAIRING as "length,wall share,off the surface" in mm, share, mm.
+    /// FABOLUS_FAIRING as "length,wall share,off the surface,facet allowance,longest step backwards
+    /// closed" in mm, share, mm, mm, mm (any number of them, in that order).
     /// </summary>
     [DiagnosticTheory]
     [InlineData("chin.3mf")]
@@ -695,6 +696,7 @@ public class PartingLineNoiseStudy
         if (parts.Length > 1) options = options with { WallShare = parts[1] };
         if (parts.Length > 2) options = options with { SurfaceToleranceMm = parts[2] };
         if (parts.Length > 3) options = options with { FacetAllowanceMm = parts[3] };
+        if (parts.Length > 4) options = options with { BackwardStepMm = parts[4] };
         return options;
     }
 
