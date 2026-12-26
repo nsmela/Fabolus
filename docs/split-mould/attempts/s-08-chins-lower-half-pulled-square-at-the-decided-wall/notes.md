@@ -187,12 +187,12 @@ lower half is thin because the line leans across the block, and the face has to 
 
 ## Not done: the time of the checked split
 
-The checked split on larynx_large at the decided wall was 13.0 s in s-05 and the aim was to bring it back
-under about 8 s by making the surface's own mesh coarser where it need not be fine, without touching the
-shared checks. It was measured and not attempted in this attempt.
+The checked split on larynx_large at the decided wall was 13.0 s in s-05, and the aim was to bring it back
+under about 8 s by making the surface's own mesh coarser where it cuts nothing, without touching the
+shared checks. It was measured, found not to reach, and not built. No code of it is in the branch.
 
-Measured, with the view's recipe, one body in a process of its own (the clock of this session was slower
-than s-05's: the same run that took 13.0 s then took 15.9 s now):
+How the time follows the mesh, with the view's recipe, one body in a process of its own (this session's
+clock was slower than s-05's: the run that took 13.0 s then takes 14.5 to 15.9 s now):
 
 | cell of the grid, mm | triangles in the surface | surface | checked split |
 |---|---|---|---|
@@ -201,20 +201,59 @@ than s-05's: the same run that took 13.0 s then took 15.9 s now):
 | 1.6 | 45 806 | 1.6 s | 5.5 s |
 | 1.0, the mould as saved (2 mm of wall) | 74 512 | 2.3 s | 6.0 s, one cut |
 
-Two things follow. The time goes up faster than the triangles do: a third fewer triangles nearly halves
-it, so getting from 13 s to 8 needs about 30% fewer. And at this wall the split is made twice: the first
-cut leaves a crumb, the crumb is cleared, and the cut and the cutter's check are run again. Going by the
-two runs with some 73 thousand triangles, the second pass is about a third of the time.
+Where the time goes, a step at a time, from one run of each body (the timing code was temporary and is
+not committed; three runs of larynx_large took 15.9, 15.7 and 14.5 s, and this is the last):
 
-Where the triangles can go without a measure moving: 57% of larynx_large's surface (38 600 mm2 of 67 900)
-is not mating face at all. Nearly all of that lies inside the cavity, between the body's two skins, and
-cuts nothing; on scalp it is 64%, on chin 59%, on larynx_small 48%. A coarser mesh there, kept a few millimetres in from the line and
-checked to stay between the skins, would leave both halves as they are and take a third or more of the
-triangles away. A coarser mesh outside the body, on the mating face itself, would move the roughness and
-the edge measures and was not considered.
+| step | larynx_large | scalp | chin | larynx_small |
+|---|---|---|---|---|
+| first cut: the kerf and the two tools checked as cutters | 2.4 s | 1.5 s | 1.0 s | 1.3 s |
+| first cut: the two cuts themselves | 0.3 s | 0.2 s | 0.1 s | 0.2 s |
+| second cut, after a crumb is cleared: cutters checked again | 2.1 s | none | none | 0.8 s |
+| second cut: the two cuts | 0.3 s | | | 0.2 s |
+| pieces: volumes, solid, what the cutter took | 0.3 s | 0.2 s | 0.1 s | 0.2 s |
+| pieces: the mould's own skin unchanged | 1.8 s | 1.0 s | 0.6 s | 0.7 s |
+| pieces: whether the surface doubles back (`PartingSeparability.OfFlange`) | 6.7 s | 2.3 s | 0.9 s | 0.9 s |
+| pieces: whether the halves pull apart | 0.7 s | 0.4 s | 0.3 s | 0.3 s |
+| all | 14.5 s | 5.6 s | 3.0 s | 4.6 s |
 
-That is new meshing code with its own risks (the cutter's triangles become long and thin where they are
-coarse; thin bodies leave little room between the skins) and was not started in this attempt.
+Nearly half of larynx_large's time is one measure of the shared piece check. It asks, for the centre of
+every triangle of the surface, how far it is from the body and how far from the mould: twice 111 thousand
+questions, and the slow ones are the triangles far from both, out past the mould's outline. The cutters'
+checks are a third; the cuts themselves are 4%.
+
+What could be made coarse without a half changing, counted on the solved grid (a block of k by k cells
+meshed as a fan from its middle to its own edge nodes is 4k triangles for 2k squared; blocks of 16, 8 and
+4 cells):
+
+| body | nodes outside the mould's outline | triangles fewer there, kept two cells out | nodes inside the cavity touching neither skin | triangles fewer there, at most | together, at most |
+|---|---|---|---|---|---|
+| larynx_large | 20% | 9.8% | 24% | 14.9% | 24.7% |
+| scalp | 14% | 2.9% | 41% | 27.8% | 30.7% |
+| chin | 30% | 13.1% | 19% | 11.6% | 24.7% |
+| larynx_small | 23% | 5.7% | 18% | 8.3% | 14.0% |
+
+The cavity's figure is before anything is kept back beside the line, and before each fan is checked to
+stay between the skins, so it is a ceiling. (Inside the cavity the surface rides a skin at very few nodes:
+184 of 13 407 on larynx_large. The earlier wording of this section, that nearly all of the surface that
+is not mating face lies inside the cavity, was wrong: on larynx_large almost half of it is outside the
+mould's outline.)
+
+So the most this could take off larynx_large is a quarter of the triangles, none of them on a half. The
+steps that go with the surface's triangles (the cutters' checks, the cuts, the doubling-back measure) are
+11.7 s of the 14.5; a quarter fewer triangles takes 3 to 4 s off them, allowing for the checks growing
+faster than the triangles do, and nothing off the rest. That leaves 9 to 10 s on the clock that measured
+13.0: short of the 8 asked, for a new kind of mesh (fans, nodes no triangle uses, a surface the reader has
+to recognise again) under every cut. Not built.
+
+Two places would give more for less, and both are outside what this track may change, so they are only
+named:
+
+- The measure of whether the surface doubles back need not ask about triangles that are not over the
+  mould at all. Those are 44% of larynx_large's grid and the dearest to ask about.
+- When a crumb is cleared, the cutters of the first cut have been checked (2.4 s on larynx_large, 1.3 s
+  on larynx_small) and are then thrown away with it. Checking the cutters only of the cut that is
+  returned would save that, and every half returned would still have been cut by checked cutters. It
+  changes when a bad cutter is refused, which is why it was left for a decision.
 
 ## Pictures
 
