@@ -945,6 +945,17 @@ public partial class PartingScorecard
                 specksFinal = components.Count(PartingPieces.IsSpeck);
             }
         }
+        else if (heightField && specksFirst > 0 && PartingPieces.Substantial(components).Count >= 2)
+        {
+            // The checked height-field route's own correction: the surface moved past each speck and
+            // the mould cut again, as SplitHeightFieldVerified does it.
+            var cleared = _sut.CutClearHeightField(mould, surface, resolved);
+            if (cleared.IsSuccess)
+            {
+                components = cleared.Value.Components;
+                specksFinal = components.Count(PartingPieces.IsSpeck);
+            }
+        }
 
         var pieces = PartingPieces.Substantial(components);
         result["cutMs"] = clock.ElapsedMilliseconds;
