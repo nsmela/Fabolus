@@ -5,6 +5,7 @@ using Fabolus.Core.Features.MeshIO;
 using Fabolus.Core.Features.Moulds;
 using Fabolus.Core.Features.PartingSplit;
 using Fabolus.Core.Geometry;
+using Fabolus.Core.Geometry.Metadata;
 using Fabolus.Tests.Diagnostics;
 using Fabolus.Tests.Fixtures;
 using Xunit;
@@ -74,7 +75,8 @@ public class SplitSurfaceStudy
         string? directory = Environment.GetEnvironmentVariable("FABOLUS_STUDY_DIR");
 
         var workspace = new ImportMesh(_engine).Execute(Workspace.CreateEmpty(), Asset(file)).Value;
-        var mould = Rewalled(MouldMesh.Create(workspace.GetActiveMesh().Value, workspace.GetActiveRecord().Value).Value, workspace.GetActiveRecord().Value);
+        var savedMould = MouldMesh.Create(workspace.GetActiveMesh().Value, workspace.GetActiveRecord().Value).Value;
+        var mould = Rewalled(savedMould, workspace.GetActiveRecord().Value);
         var body = _sut.GetBodyMesh(mould).Value;
 
         // How nearly the cavity of this mould is the body the line is traced on: every point of the
@@ -152,6 +154,11 @@ public class SplitSurfaceStudy
         clock.Restart();
         var verified = _sut.SplitHeightFieldVerified(mould, surface, body, resolved);
         long cutMs = clock.ElapsedMilliseconds;
+
+        // Of that, the cutting alone - every pass of it - without the checks.
+        clock.Restart();
+        var cutsOnly = _sut.CutClearHeightField(mould, surface, resolved);
+        long cutsMs = clock.ElapsedMilliseconds;
         string verdict = verified.IsFailure
             ? $"REFUSED {verified.Error.Code}"
             : verified.Value.Report.Warnings.Count == 0 ? "PASS" : "WARN " + string.Join(",", verified.Value.Report.Warnings.Select(w => w.Code));
@@ -257,13 +264,34 @@ public class SplitSurfaceStudy
 
         double mouldVolume = PartingPieces.Volume(mould.Mesh);
         _out.WriteLine(
-            $"=== {id}: {verdict}; surface {surfaceMs} ms, cut {cutMs} ms; halves {100.0 * PartingPieces.Volume(lower) / mouldVolume:F1}% / " +
+            $"=== {id}: {verdict}; surface {surfaceMs} ms, cut {cutMs} ms (the cuts alone {cutsMs} ms); halves {100.0 * PartingPieces.Volume(lower) / mouldVolume:F1}% / " +
             $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}{(Setting("FABOLUS_STUDY_FAIR", 0.0) > 0.0 ? ", faired" : "")}; specks {specks.Count / 2}{(verified.IsSuccess && verified.Value.Report.SpecksCleared > 0 ? $" (after {verified.Value.Report.SpecksCleared} cleared)" : "")}{carried}");
         foreach (string speck in specks.Take(12)) _out.WriteLine(speck);
         if (Environment.GetEnvironmentVariable("FABOLUS_STUDY_SECTION") is { Length: > 0 })
         {
-            foreach (var (half, speck) in speckMeshes.Take(3)) Section(half, speck, surface, body.Mesh, line, axis);
-            if (verified.IsFailure) ClearingTrace(mould, surface, body, resolved, speckMeshes, axis);
+            // The specks of the first cut, whether or not the checked split went on to clear them,
+            // and at each the three solids a fin could be in: the mesh as it was loaded, turned as
+            // the body is but not smoothed; the body the app makes of it; and the cavity of the mould
+            // the fixture was saved with.
+            var firstCut = _sut.SplitMouldByHalfSpaces(mould, surface, resolved);
+            var firstSpecks = new List<(string Half, IMesh Mesh)>();
+            if (firstCut.IsSuccess)
+                foreach (var (name, half) in new[] { ("lower", firstCut.Value.Positive), ("upper", firstCut.Value.Negative) })
+                    foreach (var component in _engine.Evaluators.SeparateComponents(half).Value.Where(PartingPieces.IsSpeck))
+                        firstSpecks.Add((name, component));
+
+            var record = workspace.GetActiveRecord().Value;
+            var solids = new List<(string Name, IMesh Mesh, bool CavityIsOutside)> { ("the body as the app makes it", body.Mesh, false) };
+            if (record.BaseMesh is not null)
+            {
+                var loaded = CommandReplay.Apply(_engine, record.BaseMesh,
+                    record.Commands.Where(c => c.Priority <= CommandPriority.Transform && c is not Fabolus.Core.Features.Smoothing.SmoothSettings).ToList());
+                if (loaded.IsSuccess) solids.Insert(0, ("the mesh as loaded, turned and not smoothed", loaded.Value, false));
+            }
+
+            solids.Add(("the cavity of the mould as saved", savedMould.Mesh, true));
+            foreach (var (half, speck) in firstSpecks.Take(3)) Section(half, speck, surface, solids, line, axis);
+            if (verified.IsFailure) ClearingTrace(mould, surface, resolved, speckMeshes, axis);
         }
         _out.WriteLine(
             $"  parted off the traced line: mean {off.Mean:F3} mm, p90 {off.P90:F3}, max {off.Max:F2} mm, {off.PctPast1:F1}% of its length more than 1 mm off, " +
@@ -763,44 +791,47 @@ public class SplitSurfaceStudy
     }
 
     /// <summary>
-    /// The body cut open at a speck: three upright sections through it, a tenth of a millimetre a
-    /// character, with the body, the mould, the surface and the speck's own extent drawn in.
+    /// What is at a speck, cut open: upright sections through it, a tenth of a millimetre a character,
+    /// of each solid given, with the surface and the speck's own extent drawn in.
     /// </summary>
-    private void Section(string half, IMesh speck, IMesh surface, IMesh body, PartingLine line, Vector3 axis)
+    /// <param name="solids">Each with its name; for a mould, the cavity is what lies outside the mesh.</param>
+    private void Section(
+        string half, IMesh speck, IMesh surface, IReadOnlyList<(string Name, IMesh Mesh, bool CavityIsOutside)> solids, PartingLine line, Vector3 axis)
     {
         var (gu, gv) = HeightFieldParting.Frame(axis);
-        var index = _engine.Spatial.IndexFor(body).Value;
         var grid = HeightFieldParting.Read(surface, axis);
         if (grid.IsFailure) return;
 
         var cv = speck.Vertices;
         double u0 = cv.Min(q => q.Dot(gu)), u1 = cv.Max(q => q.Dot(gu)), v0 = cv.Min(q => q.Dot(gv)), v1 = cv.Max(q => q.Dot(gv));
         double h0 = cv.Min(q => q.Dot(axis)), h1 = cv.Max(q => q.Dot(axis));
-        const double step = 0.1, margin = 1.2;
+        const double step = 0.1, margin = 1.5;
 
-        // The line beside it, as heights at the points of it nearest the speck's middle.
         var middle = (gu * (0.5 * (u0 + u1))) + (gv * (0.5 * (v0 + v1))) + (axis * (0.5 * (h0 + h1)));
         var nearLine = line.Loops.SelectMany(l => l).OrderBy(q => q.DistanceTo(middle)).Take(4)
             .Select(q => string.Create(CultureInfo.InvariantCulture, $"(u {q.Dot(gu):F2}, v {q.Dot(gv):F2}, h {q.Dot(axis):F2})"));
         _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"    section at the speck in the {half} half: u {u0:F2}..{u1:F2}, v {v0:F2}..{v1:F2}, h {h0:F2}..{h1:F2}; line points nearest: {string.Join(" ", nearLine)}"));
+            $"    SECTION at the speck in the {half} half at ({middle.X:F1}, {middle.Y:F1}, {middle.Z:F1}): u {u0:F2}..{u1:F2}, v {v0:F2}..{v1:F2}, h {h0:F2}..{h1:F2}; line points nearest: {string.Join(" ", nearLine)}"));
 
         foreach (bool alongU in new[] { true, false })
-            foreach (double part in new[] { 0.25, 0.5, 0.75 })
+        {
+            double fixedAt = alongU ? 0.5 * (v0 + v1) : 0.5 * (u0 + u1);
+            double from = (alongU ? u0 : v0) - margin, to = (alongU ? u1 : v1) + margin;
+            foreach (var (name, mesh, cavityIsOutside) in solids)
             {
-                double fixedAt = alongU ? v0 + (part * (v1 - v0)) : u0 + (part * (u1 - u0));
-                double from = (alongU ? u0 : v0) - margin, to = (alongU ? u1 : v1) + margin;
+                var index = _engine.Spatial.IndexFor(mesh).Value;
                 _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"      {(alongU ? "v" : "u")} = {fixedAt:F2}; {(alongU ? "u" : "v")} from {from:F2} to {to:F2}, heights from {h1 + margin:F2} down to {h0 - margin:F2}; # body, . mould, = the surface, o mould inside the speck's box"));
+                    $"      PANEL {name}; {(alongU ? "v" : "u")} = {fixedAt:F2}; {(alongU ? "u" : "v")} from {from:F2} to {to:F2}; heights from {h1 + margin:F2} down to {h0 - margin:F2}; # body, . mould, = the surface, o mould inside the speck's box"));
                 for (double h = h1 + margin; h >= h0 - margin - 1e-9; h -= step)
                 {
-                    var row = new System.Text.StringBuilder("      ");
+                    var row = new System.Text.StringBuilder("      |");
                     for (double x = from; x <= to + 1e-9; x += step)
                     {
                         double pu = alongU ? x : fixedAt, pv = alongU ? fixedAt : x;
                         var at = (gu * pu) + (gv * pv) + (axis * h);
                         double on = grid.Value.HeightAt(pu, pv);
-                        bool inside = index.SignedDistance(at) < 0.0;
+                        double signed = index.SignedDistance(at);
+                        bool inside = cavityIsOutside ? signed > 0.0 : signed < 0.0;
                         bool boxed = pu >= u0 && pu <= u1 && pv >= v0 && pv <= v1 && h >= h0 && h <= h1;
                         row.Append(Math.Abs(h - on) < 0.5 * step ? '=' : inside ? '#' : boxed ? 'o' : '.');
                     }
@@ -808,50 +839,45 @@ public class SplitSurfaceStudy
                     _out.WriteLine(row.ToString());
                 }
             }
+        }
     }
 
-    /// <summary>What the clearing passes do, one at a time: how many points each moves and how far, and what specks the next cut leaves.</summary>
+    /// <summary>What one clearing pass does: how many points it moves and how far, and what specks the cuts after it leave.</summary>
     private void ClearingTrace(
-        MouldMesh mould, IMesh surface, BodyMesh body, PartingMeshParameters resolved, List<(string Half, IMesh Mesh)> specks, Vector3 axis)
+        MouldMesh mould, IMesh surface, PartingMeshParameters resolved, List<(string Half, IMesh Mesh)> specks, Vector3 axis)
     {
         var (gu, gv) = HeightFieldParting.Frame(axis);
         var under = specks.Where(s => s.Half == "lower").Select(s => s.Mesh).ToList();
         var over = specks.Where(s => s.Half == "upper").Select(s => s.Mesh).ToList();
-        for (int pass = 1; pass <= 3 && under.Count + over.Count > 0; pass++)
+        if (under.Count + over.Count == 0) return;
+
+        var moved = _sut.MoveHeightFieldPast(surface, under, over, axis, resolved.Depth);
+        if (moved.IsFailure) { _out.WriteLine($"    clearing: FAILED {moved.Error.Code}"); return; }
+
+        var moves = new List<string>();
+        double most = 0.0;
+        for (int i = 0; i < surface.Vertices.Length; i++)
         {
-            var sunk = _sut.SinkHeightFieldAround(surface, body, under, over, axis, resolved.Depth);
-            if (sunk.IsFailure) { _out.WriteLine($"    clearing pass {pass}: FAILED {sunk.Error.Code}"); return; }
-
-            var moves = new List<string>();
-            double most = 0.0;
-            for (int i = 0; i < surface.Vertices.Length; i++)
-            {
-                var a = surface.Vertices[i];
-                var b = sunk.Value.Surface.Vertices[i];
-                double by = (b - a).Dot(axis);
-                if (Math.Abs(by) < 1e-9) continue;
-                most = Math.Max(most, Math.Abs(by));
-                moves.Add(string.Create(CultureInfo.InvariantCulture, $"(u {a.Dot(gu):F2}, v {a.Dot(gv):F2}, h {a.Dot(axis):F2} by {by:F2})"));
-            }
-
-            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"    clearing pass {pass}: moved {sunk.Value.Moved} points, the most by {most:F2} mm: {string.Join(" ", moves.Take(40))}"));
-            if (sunk.Value.Moved == 0) return;
-
-            surface = sunk.Value.Surface;
-            var cut = _sut.CutClearHeightField(mould, surface, body, resolved with { }, null);
-            if (cut.IsFailure) { _out.WriteLine($"    clearing pass {pass}: the cut FAILED {cut.Error.Code}"); return; }
-
-            // CutClearHeightField goes on clearing by itself; what matters here is what the first cut
-            // of the moved surface left, which is the count it started from.
-            var left = cut.Value.Components.Where(PartingPieces.IsSpeck).ToList();
-            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"    after it (and whatever further passes the cut made itself): {left.Count} specks left, {cut.Value.SpecksCleared} more cleared on the way"));
-            foreach (var s in left.Take(4))
-                _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"        {PartingPieces.Volume(s):F3} mm3 at u {s.Vertices.Min(q => q.Dot(gu)):F2}..{s.Vertices.Max(q => q.Dot(gu)):F2}, v {s.Vertices.Min(q => q.Dot(gv)):F2}..{s.Vertices.Max(q => q.Dot(gv)):F2}, h {s.Vertices.Min(q => q.Dot(axis)):F2}..{s.Vertices.Max(q => q.Dot(axis)):F2}"));
-            return;
+            var a = surface.Vertices[i];
+            double by = (moved.Value.Surface.Vertices[i] - a).Dot(axis);
+            if (Math.Abs(by) < 1e-9) continue;
+            most = Math.Max(most, Math.Abs(by));
+            moves.Add(string.Create(CultureInfo.InvariantCulture, $"(u {a.Dot(gu):F2}, v {a.Dot(gv):F2}, h {a.Dot(axis):F2} by {by:F2})"));
         }
+
+        _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"    clearing: the first pass moves {moved.Value.Moved} points, the most by {most:F2} mm: {string.Join(" ", moves.Take(40))}"));
+        if (moved.Value.Moved == 0) return;
+
+        var cut = _sut.CutClearHeightField(mould, moved.Value.Surface, resolved);
+        if (cut.IsFailure) { _out.WriteLine($"    clearing: the cut after it FAILED {cut.Error.Code}"); return; }
+
+        var left = cut.Value.Components.Where(PartingPieces.IsSpeck).ToList();
+        _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"    after it and whatever further passes the cut made itself: {left.Count} specks left, {cut.Value.SpecksCleared} more cleared on the way"));
+        foreach (var s in left.Take(4))
+            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"        {PartingPieces.Volume(s):F3} mm3 at u {s.Vertices.Min(q => q.Dot(gu)):F2}..{s.Vertices.Max(q => q.Dot(gu)):F2}, v {s.Vertices.Min(q => q.Dot(gv)):F2}..{s.Vertices.Max(q => q.Dot(gv)):F2}, h {s.Vertices.Min(q => q.Dot(axis)):F2}..{s.Vertices.Max(q => q.Dot(axis)):F2}"));
     }
 
     private static (Vector3 At, double Radius)? FocusOn(IMesh lower, IMesh upper, Vector3 axis, Vector3? speck)

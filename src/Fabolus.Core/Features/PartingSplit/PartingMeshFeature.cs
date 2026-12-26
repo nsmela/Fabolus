@@ -1390,13 +1390,13 @@ public sealed class PartingMeshFeature
     /// </para>
     ///
     /// <para>
-    /// Specks are cleared as the severed route clears them, and by the same measures: where the cut
-    /// leaves one, the surface round it is moved into the body's cavity and the mould is cut again
-    /// (<see cref="CutClearHeightField"/>). The one difference is the way the surface is moved. Sinking
-    /// it along the body's normals, which is what <see cref="CutClear"/> does to a flange, would leave
-    /// a surface that is no longer a height field, and the whole of this route rests on its being one;
-    /// here every point moves along the axis and nowhere else. A cut that still leaves specks after
-    /// that is refused, and how many were cleared is in the report.
+    /// Specks are cleared as the severed route clears them: where the cut leaves one, the surface is
+    /// moved there and the mould is cut again, as many times over (<see cref="CutClearHeightField"/>).
+    /// The difference is in how the surface is moved. A flange is sunk into the body along the body's
+    /// normals, which would leave this surface no longer a height field, and the whole of this route
+    /// rests on its being one; here the facets over a speck move along the axis to the far side of it.
+    /// A cut that still leaves specks after that is refused, and how many were cleared is in the
+    /// report.
     /// </para>
     /// </summary>
     /// <param name="parameters">Resolved - see <see cref="ResolveAxis"/>.</param>
@@ -1408,7 +1408,7 @@ public sealed class PartingMeshFeature
 
         var verifier = new PartingSplitVerifier(_engine, _parting);
 
-        var cleared = CutClearHeightField(mould, surface, body, parameters, verifier.CheckCutter);
+        var cleared = CutClearHeightField(mould, surface, parameters, verifier.CheckCutter);
         if (cleared.IsFailure) return cleared.Error;
         var (components, kerf, cut, specksCleared) = cleared.Value;
 
@@ -1420,29 +1420,29 @@ public sealed class PartingMeshFeature
         return new VerifiedParting(pieces[0], pieces[1], report.Value with { SpecksCleared = specksCleared });
     }
 
-    /// <summary>How far apart, in mm, the places are that <see cref="SinkHeightFieldAround"/> tries along the axis for one inside the body.</summary>
-    private const double SinkStepMm = 0.05;
-
     /// <summary>
     /// Cuts the mould with a height-field surface's two tools, and where that leaves specks, moves the
-    /// surface round them into the body's cavity and cuts again - <see cref="CutClear"/> for a surface
-    /// that has to stay a height field, with the same number of passes, the same reach round a speck
-    /// and the same depth into the body.
+    /// surface past them and cuts again - <see cref="CutClear"/> for a surface that has to stay a
+    /// height field, with the same number of passes and the same clearance.
     ///
     /// <para>
-    /// A speck here is what it is there: mould shut off between the cut and a face of the body the
-    /// surface runs along. The surface crosses the body's skin near the line, it is made of facets a
-    /// millimetre across, and the skin has relief finer than that, so within a cell of the line a
-    /// facet can pass over a rise of the skin it should have passed under. What is caught between them
-    /// is under the surface and so in the lower half, with the body between it and the rest of that
-    /// half. Moved down into the body there, the surface passes under it instead, and it is part of
-    /// the upper half, which is the half that skin is cast against.
+    /// A speck is mould shut in between the cut and the body. The bodies this is run on have, here and
+    /// there along the line, a fin a few tenths of a millimetre thick standing off the skin with a
+    /// groove or a pocket behind it - smaller than a cell of the grid, and smaller than anything the
+    /// line follows. The surface leaves the line through the groove, and what mould is in the groove on
+    /// the far side of the cut has the body all round it: it belongs to neither half. Moved to the
+    /// other side of that mould, the surface leaves it joined to the half it can be pulled out with.
+    /// </para>
+    ///
+    /// <para>
+    /// Nothing is thrown away. A cut that still leaves specks after the last pass is refused as
+    /// before, and how many were cleared is in the report.
     /// </para>
     /// </summary>
     /// <param name="admit">Asked of the kerf and of both tools on every pass, the ones built from a moved surface as much as the first.</param>
     /// <returns>Everything the cut left, the kerf and the surface that made it, and how many specks moving the surface cleared.</returns>
     internal Result<(IReadOnlyList<IMesh> Components, IMesh Kerf, IMesh Surface, int SpecksCleared)> CutClearHeightField(
-        MouldMesh mould, IMesh surface, BodyMesh body, PartingMeshParameters parameters, Func<IMesh, Result>? admit = null)
+        MouldMesh mould, IMesh surface, PartingMeshParameters parameters, Func<IMesh, Result>? admit = null)
     {
         var axis = parameters.Axis.Normalize();
         int first = -1;
@@ -1471,78 +1471,144 @@ public sealed class PartingMeshFeature
             int specks = under.Count + over.Count;
             if (first < 0) first = specks;
 
-            // As in CutClear: a cut that did not sever is not one that moving the surface into the
-            // cavity can fix.
+            // As in CutClear: a cut that did not sever is not one that moving the surface can fix.
             if (specks == 0 || pass == SpeckPasses || PartingPieces.Substantial(components).Count < 2)
                 return (components, kerf.Value, surface, Math.Max(0, first - specks));
 
-            var sunk = SinkHeightFieldAround(surface, body, under, over, axis, parameters.Depth);
-            if (sunk.IsFailure) return sunk.Error;
-            if (sunk.Value.Moved == 0) return (components, kerf.Value, surface, Math.Max(0, first - specks));
-            surface = sunk.Value.Surface;
+            var moved = MoveHeightFieldPast(surface, under, over, axis, parameters.Depth);
+            if (moved.IsFailure) return moved.Error;
+            if (moved.Value.Moved == 0) return (components, kerf.Value, surface, Math.Max(0, first - specks));
+            surface = moved.Value.Surface;
         }
     }
 
     /// <summary>
-    /// The height-field surface with every point within <see cref="SpeckReachMm"/> of a speck that
-    /// skims the body - just outside it, or inside but within the cut's reach - moved along the axis
-    /// to the nearest place that is inside the body by the cut's depth and a margin: down, when the
-    /// speck it is nearest was left in the lower half, and up when it was left in the upper. A point
-    /// with no such place within reach is left where it is.
+    /// The height-field surface with every facet that passes over a speck moved along the axis to the
+    /// far side of it: down, past a speck the cut left in the lower half, and up past one it left in
+    /// the upper. Each facet over a speck moves as it is, by as much as the speck is thick under the
+    /// surface and the cut's depth and a margin more, so the surface clears the speck by what
+    /// <see cref="SinkFlangeAround"/> sinks a flange into the body by. A speck thicker than
+    /// <see cref="SpeckThickestMm"/> is no crumb and is left alone, to be refused.
     ///
     /// <para>
-    /// The same points <see cref="SinkFlangeAround"/> would move and as far into the body, but along
-    /// the axis only, so the surface still has one height over every point.
+    /// The points move along the axis and nowhere else, so the surface still has one height over every
+    /// point - sinking it along the body's normals, which is what is done to a flange, would not leave
+    /// it so. Where a moved point was on the parting line the body is parted that much off the line
+    /// there, for the width of the speck.
     /// </para>
     /// </summary>
     /// <param name="under">The specks the cut left in the lower half.</param>
     /// <param name="over">The specks it left in the upper half.</param>
-    internal Result<(IMesh Surface, int Moved)> SinkHeightFieldAround(
-        IMesh surface, BodyMesh body, IReadOnlyList<IMesh> under, IReadOnlyList<IMesh> over, Vector3 axis, double depth)
+    internal Result<(IMesh Surface, int Moved)> MoveHeightFieldPast(
+        IMesh surface, IReadOnlyList<IMesh> under, IReadOnlyList<IMesh> over, Vector3 axis, double depth)
     {
-        var index = _engine.Spatial.IndexFor(body.Mesh);
-        if (index.IsFailure) return index.Error;
-
         axis = axis.Normalize();
-        var below = under.SelectMany(s => s.Vertices).ToList();
-        var above = over.SelectMany(s => s.Vertices).ToList();
-        double sink = depth + SinkMarginMm;
-        var vertices = surface.Vertices.ToBuilder();
-        int moved = 0;
+        var (u, v) = HeightFieldParting.Frame(axis);
+        double clear = depth + SinkMarginMm;
+        const double pad = 0.05;
 
-        static double Nearest(List<Vector3> points, Vector3 to)
+        var points = surface.Vertices;
+        var faces = surface.Triangles;
+        int count = points.Length;
+        var pu = new double[count];
+        var pv = new double[count];
+        var ph = new double[count];
+        for (int i = 0; i < count; i++)
         {
-            double least = double.PositiveInfinity;
-            foreach (var p in points) least = Math.Min(least, p.DistanceSquared(to));
-            return Math.Sqrt(least);
+            pu[i] = points[i].Dot(u); pv[i] = points[i].Dot(v); ph[i] = points[i].Dot(axis);
         }
 
-        for (int i = 0; i < vertices.Count; i++)
-        {
-            var v = vertices[i];
-            double toBelow = Nearest(below, v), toAbove = Nearest(above, v);
-            if (Math.Min(toBelow, toAbove) > SpeckReachMm) continue;
-
-            double distance = index.Value.SignedDistance(v);
-            if (distance > SkimMm || distance < -sink) continue;
-
-            double way = toBelow <= toAbove ? -1.0 : 1.0;
-            for (double step = SinkStepMm; step <= SpeckReachMm + (0.5 * SinkStepMm); step += SinkStepMm)
+        var shift = new double[count];
+        foreach (var (specks, way) in new[] { (under, -1.0), (over, 1.0) })
+            foreach (var speck in specks)
             {
-                var at = v + (axis * (way * step));
-                if (index.Value.SignedDistance(at) > -sink) continue;
+                if (speck.Vertices.Length == 0) continue;
 
-                vertices[i] = at;
-                moved++;
-                break;
+                double u0 = double.PositiveInfinity, u1 = double.NegativeInfinity, v0 = double.PositiveInfinity, v1 = double.NegativeInfinity;
+                foreach (var q in speck.Vertices)
+                {
+                    double qu = q.Dot(u), qv = q.Dot(v);
+                    u0 = Math.Min(u0, qu); u1 = Math.Max(u1, qu); v0 = Math.Min(v0, qv); v1 = Math.Max(v1, qv);
+                }
+
+                u0 -= pad; u1 += pad; v0 -= pad; v1 += pad;
+
+                // The facets over it, and how far beyond the surface the speck reaches under them.
+                var facets = new List<int>();
+                for (int f = 0; (3 * f) + 2 < faces.Length; f++)
+                    if (OverBox(pu, pv, faces[3 * f], faces[(3 * f) + 1], faces[(3 * f) + 2], u0, u1, v0, v1))
+                        facets.Add(f);
+
+                double thick = 0.0;
+                foreach (var q in speck.Vertices)
+                {
+                    double qu = q.Dot(u), qv = q.Dot(v);
+                    foreach (int f in facets)
+                        if (HeightOn(pu, pv, ph, faces[3 * f], faces[(3 * f) + 1], faces[(3 * f) + 2], qu, qv) is { } on)
+                        {
+                            thick = Math.Max(thick, way * (q.Dot(axis) - on));
+                            break;
+                        }
+                }
+
+                double by = thick + clear;
+                if (by > SpeckThickestMm) continue;
+
+                foreach (int f in facets)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int i = faces[(3 * f) + k];
+                        if (Math.Abs(shift[i]) < by) shift[i] = way * by;
+                    }
             }
-        }
 
+        int moved = shift.Count(by => by != 0.0);
         if (moved == 0) return (surface, 0);
+
+        var vertices = points.ToBuilder();
+        for (int i = 0; i < count; i++)
+            if (shift[i] != 0.0) vertices[i] = points[i] + (axis * shift[i]);
 
         var rebuilt = _engine.CreateMesh(vertices.ToImmutable(), surface.Triangles, surface.Metadata);
         if (rebuilt.IsFailure) return rebuilt.Error;
         return (rebuilt.Value, moved);
+    }
+
+    /// <summary>Whether a triangle, seen along the axis, overlaps a box - by its own three edges and the box's two.</summary>
+    private static bool OverBox(double[] pu, double[] pv, int a, int b, int c, double u0, double u1, double v0, double v1)
+    {
+        if (Math.Max(pu[a], Math.Max(pu[b], pu[c])) < u0 || Math.Min(pu[a], Math.Min(pu[b], pu[c])) > u1) return false;
+        if (Math.Max(pv[a], Math.Max(pv[b], pv[c])) < v0 || Math.Min(pv[a], Math.Min(pv[b], pv[c])) > v1) return false;
+
+        Span<int> corner = [a, b, c];
+        for (int k = 0; k < 3; k++)
+        {
+            int from = corner[k], to = corner[(k + 1) % 3], third = corner[(k + 2) % 3];
+            double nu = pv[to] - pv[from], nv = pu[from] - pu[to];
+            double inside = (nu * (pu[third] - pu[from])) + (nv * (pv[third] - pv[from]));
+            if (inside == 0.0) continue;
+
+            // The box is wholly beyond this edge when its corner furthest toward the triangle is.
+            double sign = Math.Sign(inside);
+            double cu = sign * nu > 0.0 ? u1 : u0, cv = sign * nv > 0.0 ? v1 : v0;
+            if (sign * ((nu * (cu - pu[from])) + (nv * (cv - pv[from]))) < 0.0) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The height of a triangle over a point seen along the axis, or nothing where the point is not under it.</summary>
+    private static double? HeightOn(double[] pu, double[] pv, double[] ph, int a, int b, int c, double qu, double qv)
+    {
+        double d = ((pv[b] - pv[c]) * (pu[a] - pu[c])) + ((pu[c] - pu[b]) * (pv[a] - pv[c]));
+        if (Math.Abs(d) < 1e-12) return null;
+
+        double wa = (((pv[b] - pv[c]) * (qu - pu[c])) + ((pu[c] - pu[b]) * (qv - pv[c]))) / d;
+        double wb = (((pv[c] - pv[a]) * (qu - pu[c])) + ((pu[a] - pu[c]) * (qv - pv[c]))) / d;
+        double wc = 1.0 - wa - wb;
+        const double slack = -1e-6;
+        if (wa < slack || wb < slack || wc < slack) return null;
+        return (wa * ph[a]) + (wb * ph[b]) + (wc * ph[c]);
     }
 
     /// <summary>
@@ -1644,16 +1710,31 @@ public sealed class PartingMeshFeature
         return new VerifiedParting(pieces[0], pieces[1], report.Value);
     }
 
-    /// <summary>How many times <see cref="CutClear"/> re-cuts after moving the flange off its specks.</summary>
+    /// <summary>
+    /// How many times a cut is made again after its surface has been moved off the specks the cut
+    /// before it left: <see cref="CutClear"/> for a flange, <see cref="CutClearHeightField"/> for a
+    /// height field. What the last of them leaves is refused.
+    /// </summary>
     private const int SpeckPasses = 3;
 
     /// <summary>How far round a speck the flange is moved off it.</summary>
     private const double SpeckReachMm = 2.0;
 
+    /// <summary>
+    /// The thickest a speck may be, in mm, measured along the axis from the height-field surface to
+    /// the speck's far side with the clearance added, for that surface to be moved past it. Anything
+    /// thicker is no crumb: the surface is left where it is and the cut is refused for it. The same
+    /// two millimetres a flange is moved within.
+    /// </summary>
+    private const double SpeckThickestMm = SpeckReachMm;
+
     /// <summary>How close outside the body a flange point has to lie to count as skimming it.</summary>
     private const double SkimMm = 0.5;
 
-    /// <summary>How far past the cutter's own depth a skimming flange point is sunk into the cavity.</summary>
+    /// <summary>
+    /// How far past the cutter's own depth a skimming flange point is sunk into the cavity, and how far
+    /// past it a height-field surface is taken beyond a speck.
+    /// </summary>
     private const double SinkMarginMm = 0.1;
 
     /// <summary>

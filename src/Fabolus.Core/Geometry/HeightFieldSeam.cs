@@ -88,15 +88,6 @@ internal sealed class HeightFieldSeam
     /// <summary>The radius, in mm, the body's normal at a point of the line is averaged over.</summary>
     private const double NormalReachMm = 2.0;
 
-    /// <summary>How far on the wrong side of a skin, in mm, the finished surface may lie beside the line before the line is let go there.</summary>
-    private const double AstrayMm = 0.03;
-
-    /// <summary>How far from the line, in cells, the finished surface is held up against the skins.</summary>
-    private const double AstrayReachCells = 2.0;
-
-    /// <summary>How far along the line, in cells, each side of a place the surface went astray, the line is let go.</summary>
-    private const double LetGoCells = 1.0;
-
     private readonly record struct Spot(double U, double V, double Z, Vector3 World);
 
     private readonly record struct Station(double U, double V, double Z, double Gu, double Gv);
@@ -142,10 +133,8 @@ internal sealed class HeightFieldSeam
         Ring = new bool[count];
     }
 
-    /// <param name="astray">Places on the line, across the axis, to leave out whatever the rules say - what <see cref="Astray"/> found of an earlier surface.</param>
     public static HeightFieldSeam Prepare(
-        PartingLine line, IMesh body, byte[] skins, HeightFieldGrid layout, HeightFieldOptions options,
-        IReadOnlyList<(double U, double V)>? astray = null)
+        PartingLine line, IMesh body, byte[] skins, HeightFieldGrid layout, HeightFieldOptions options)
     {
         var seam = new HeightFieldSeam(layout, options);
         OverNodes(body, layout, (face, node, z) =>
@@ -154,13 +143,13 @@ internal sealed class HeightFieldSeam
             else if (skins[face] == HeightFieldParting.Bottom) seam._columnBottom[node] = Math.Max(seam._columnBottom[node], z);
         });
 
-        seam.Trace(line, body, skins, Math.Clamp(options.LaunchDeg, 0.0, 80.0), astray ?? []);
+        seam.Trace(line, body, skins, Math.Clamp(options.LaunchDeg, 0.0, 80.0));
         return seam;
     }
 
     // ==================================================================== the chains
 
-    private void Trace(PartingLine line, IMesh body, byte[] skins, double launchDeg, IReadOnlyList<(double U, double V)> astray)
+    private void Trace(PartingLine line, IMesh body, byte[] skins, double launchDeg)
     {
         double cell = _layout.Cell, least = LeastStepCells * cell;
         var loops = new List<List<Spot>>();
@@ -184,7 +173,6 @@ internal sealed class HeightFieldSeam
         double carried = 0.0, whole = 0.0;
 
         var buried = Buried(loops);
-        double letGo = LetGoCells * cell;
         for (int a = 0; a < loops.Count; a++)
         {
             var spots = loops[a];
@@ -192,16 +180,6 @@ internal sealed class HeightFieldSeam
             var clash = new bool[n];
             for (int k = 0; k < n; k++)
                 clash[k] = buried[a][k] || Clashes(loops, a, k, reach, 0.5 * least);
-
-            foreach (var (u, v) in astray)
-                for (int k = 0; k < n; k++)
-                {
-                    Spot p = spots[k], q = spots[(k + 1) % n];
-                    double du = q.U - p.U, dv = q.V - p.V, len2 = (du * du) + (dv * dv);
-                    double t = len2 < 1e-18 ? 0.0 : Math.Clamp((((u - p.U) * du) + ((v - p.V) * dv)) / len2, 0.0, 1.0);
-                    double offU = u - (p.U + (t * du)), offV = v - (p.V + (t * dv));
-                    if ((offU * offU) + (offV * offV) < letGo * letGo) clash[k] = clash[(k + 1) % n] = true;
-                }
 
             var joined = new bool[n];
             for (int k = 0; k < n; k++)
@@ -678,110 +656,6 @@ internal sealed class HeightFieldSeam
         }
 
         return Carrying(solved, [.. heights.Take(count)], mesh);
-    }
-
-    /// <summary>
-    /// Where the finished surface has come out on the wrong side of a skin beside a stretch of line it
-    /// carries: over a point of the upper skin, or under one of the lower. Each is given as the place
-    /// on the line it is beside, across the axis.
-    ///
-    /// <para>
-    /// The rules that choose what to carry are read off the line and the skins before anything is
-    /// solved, and they cannot see everything. A facet that runs from the line to the first node
-    /// inside the body is straight, and the skin beside the line is not: where the skin falls away from
-    /// the line faster than the facet does, the facet is outside the body under it, and the cut leaves
-    /// a flake of mould there that belongs to neither half. This looks at the surface itself, against
-    /// every corner, edge and face of the two skins near the line, and what it finds is left to the
-    /// grid on a second solve.
-    /// </para>
-    /// </summary>
-    public List<(double U, double V)> Astray(HeightFieldGrid meshed, IMesh body, byte[] skins)
-    {
-        var found = new List<(double U, double V)>();
-        if (meshed.Mesh is not { } mesh || _chains.Count == 0) return found;
-
-        int nu = _layout.Nu, nv = _layout.Nv;
-        double cell = _layout.Cell, u0 = _layout.U0, v0 = _layout.V0, reach = AstrayReachCells * cell;
-
-        // The facets by the cells they lie over, for the cells near the line only.
-        var over = new Dictionary<int, List<int>>();
-        for (int t = 0; (3 * t) + 2 < mesh.Triangles.Length; t++)
-        {
-            int a = mesh.Triangles[3 * t], b = mesh.Triangles[(3 * t) + 1], c = mesh.Triangles[(3 * t) + 2];
-            int i0 = Math.Max(0, (int)Math.Floor((Math.Min(mesh.U[a], Math.Min(mesh.U[b], mesh.U[c])) - u0) / cell));
-            int i1 = Math.Min(nu - 2, (int)Math.Floor((Math.Max(mesh.U[a], Math.Max(mesh.U[b], mesh.U[c])) - u0) / cell));
-            int j0 = Math.Max(0, (int)Math.Floor((Math.Min(mesh.V[a], Math.Min(mesh.V[b], mesh.V[c])) - v0) / cell));
-            int j1 = Math.Min(nv - 2, (int)Math.Floor((Math.Max(mesh.V[a], Math.Max(mesh.V[b], mesh.V[c])) - v0) / cell));
-            for (int j = j0; j <= j1; j++)
-                for (int i = i0; i <= i1; i++)
-                {
-                    int corner = (j * nu) + i;
-                    if (_near[corner] > reach + cell && _near[corner + 1] > reach + cell
-                        && _near[corner + nu] > reach + cell && _near[corner + nu + 1] > reach + cell) continue;
-
-                    if (!over.TryGetValue(corner, out var list)) over[corner] = list = [];
-                    list.Add(t);
-                }
-        }
-
-        bool skipEdgeOn = Environment.GetEnvironmentVariable("FABOLUS_TMP_ASTRAY") == "v3"; // TEMPORARY
-        void Check(Vector3 point, byte skin, double facing)
-        {
-            double u = point.Dot(_layout.U), v = point.Dot(_layout.V);
-            int i = (int)Math.Floor((u - u0) / cell), j = (int)Math.Floor((v - v0) / cell);
-            if (i < 0 || j < 0 || i > nu - 2 || j > nv - 2) return;
-
-            int node = ((j + ((v - v0) - (j * cell) > 0.5 * cell ? 1 : 0)) * nu) + i + ((u - u0) - (i * cell) > 0.5 * cell ? 1 : 0);
-            if (_near[node] > reach || !over.TryGetValue((j * nu) + i, out var facets)) return;
-
-            foreach (int t in facets)
-            {
-                int a = mesh.Triangles[3 * t], b = mesh.Triangles[(3 * t) + 1], c = mesh.Triangles[(3 * t) + 2];
-                double area = ((mesh.U[b] - mesh.U[a]) * (mesh.V[c] - mesh.V[a])) - ((mesh.V[b] - mesh.V[a]) * (mesh.U[c] - mesh.U[a]));
-                if (Math.Abs(area) < 1e-12) continue;
-
-                double wa = (((mesh.U[b] - u) * (mesh.V[c] - v)) - ((mesh.V[b] - v) * (mesh.U[c] - u))) / area;
-                double wb = (((mesh.U[c] - u) * (mesh.V[a] - v)) - ((mesh.V[c] - v) * (mesh.U[a] - u))) / area;
-                double wc = 1.0 - wa - wb;
-                if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9) continue;
-
-                double h = (wa * mesh.H[a]) + (wb * mesh.H[b]) + (wc * mesh.H[c]), z = point.Dot(_layout.Axis);
-                double wrong = skin == HeightFieldParting.Top ? h - z : z - h;
-                if (wrong > AstrayMm && !(skipEdgeOn && Math.Abs(facing) <= 0.1))
-                {
-                    var stations = _chains[_nearChain[node]];
-                    Station from = stations[_nearSegment[node]], to = stations[(_nearSegment[node] + 1) % stations.Length];
-                    found.Add((from.U + (_nearT[node] * (to.U - from.U)), from.V + (_nearT[node] * (to.V - from.V))));
-                }
-
-                return;
-            }
-        }
-
-        var vs = body.Vertices;
-        var ts = body.Triangles;
-        for (int f = 0; (3 * f) + 2 < ts.Length; f++)
-        {
-            if (skins[f] != HeightFieldParting.Top && skins[f] != HeightFieldParting.Bottom) continue;
-
-            // Whichever way the skin faces. Under a lip that overhangs the line the surface lies over
-            // upper skin that faces down, and the mould between them is open to the rest of its half;
-            // but the cut there leaves a flake as often as it does under skin that faces the surface,
-            // and counting only skin that faces it let one through.
-            Vector3 a = vs[ts[3 * f]], b = vs[ts[(3 * f) + 1]], c = vs[ts[(3 * f) + 2]];
-            var normal = (b - a).Cross(c - a); // TEMPORARY, with facing
-            double facing = normal.Length < 1e-12 ? 0.0 : normal.Dot(_layout.Axis) / normal.Length;
-
-            Check(a, skins[f], facing);
-            Check(b, skins[f], facing);
-            Check(c, skins[f], facing);
-            Check((a + b) * 0.5, skins[f], facing);
-            Check((b + c) * 0.5, skins[f], facing);
-            Check((c + a) * 0.5, skins[f], facing);
-            Check((a + b + c) / 3.0, skins[f], facing);
-        }
-
-        return found;
     }
 
     private HeightFieldGrid Carrying(HeightFieldGrid solved, double[] heights, HeightFieldMesh? mesh) => new()

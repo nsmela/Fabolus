@@ -334,57 +334,6 @@ public class HeightFieldSeamTests
     }
 
     [Fact]
-    public void Astray_FindsNothingOfTheSurfaceAsSolved_AndNamesTheLineBesideASurfaceLiftedThroughTheUpperSkin()
-    {
-        var (sphere, skins) = SphereParted(0.0);
-        var line = TippedCircle(0.0);
-        var layout = HeightFieldParting.Layout(sphere, null, Vector3.UnitZ, 1.0);
-
-        var seam = HeightFieldSeam.Prepare(line, sphere, skins, layout, OnLine);
-        var limits = seam.Hold(HeightFieldParting.LimitsFromLine(_engine, layout, sphere, line).Value);
-        var meshed = seam.Mesh(HeightFieldParting.Solve(layout, limits, OnLine, 0.0));
-        meshed.Mesh.Should().NotBeNull();
-
-        seam.Astray(meshed, sphere, skins).Should().BeEmpty();
-
-        // The same surface three millimetres higher is over the upper skin all the way round, just
-        // inside the line, where the sphere has not yet risen that far. (Its first few degrees face
-        // out more than up, and skin that does not face the surface is not looked at.)
-        var lifted = new HeightFieldGrid
-        {
-            Axis = meshed.Axis, U = meshed.U, V = meshed.V, U0 = meshed.U0, V0 = meshed.V0, Cell = meshed.Cell,
-            Nu = meshed.Nu, Nv = meshed.Nv, Heights = meshed.Heights,
-            Mesh = new HeightFieldMesh
-            {
-                U = meshed.Mesh!.U, V = meshed.Mesh.V, Triangles = meshed.Mesh.Triangles,
-                H = [.. meshed.Mesh.H.Select(h => h + 3.0)],
-            },
-        };
-
-        var found = seam.Astray(lifted, sphere, skins);
-        found.Should().NotBeEmpty();
-        found.Should().OnlyContain(place => Math.Abs(Math.Sqrt((place.U * place.U) + (place.V * place.V)) - 10.0) < 0.05);
-    }
-
-    [Fact]
-    public void Prepare_ToldWhereASurfaceWentAstray_LetsTheLineGoThere_AndNowhereElse()
-    {
-        var (sphere, skins) = SphereParted(0.0);
-        var line = TippedCircle(0.0);
-        var layout = HeightFieldParting.Layout(sphere, null, Vector3.UnitZ, 1.0);
-
-        var whole = HeightFieldSeam.Prepare(line, sphere, skins, layout, OnLine);
-        var let = HeightFieldSeam.Prepare(
-            line, sphere, skins, layout, OnLine, [(10.0 * layout.U.X, 10.0 * layout.V.X)]);
-
-        // The place is the point of the line at (10, 0, 0). A cell each side of it is let go, and a
-        // segment has to be whole to be carried, so a little more than two millimetres goes.
-        whole.Length.Carried.Should().BeApproximately(whole.Length.Whole, 1e-9);
-        let.Length.Whole.Should().BeApproximately(whole.Length.Whole, 1e-9);
-        (let.Length.Whole - let.Length.Carried).Should().BeInRange(2.0, 5.0);
-    }
-
-    [Fact]
     public void Read_OfASurfaceOnLine_GivesBackItsNodesAndItsTriangles()
     {
         var sphere = _engine.Generators.GenerateSphere(Vector3.Zero, 10.0, 48).Value;

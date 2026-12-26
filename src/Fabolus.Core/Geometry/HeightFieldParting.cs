@@ -359,39 +359,16 @@ public static class HeightFieldParting
         double start = line.Loops.SelectMany(l => l).Average(p => p.Dot(layout.Axis));
         bool square = options.LeaveSquare && mould is { IsEmpty: false };
 
-        // The line is carried wherever the rules say it can be, and then the surface that comes of it
-        // is looked at: where it has come out on the wrong side of a skin beside the line, the line is
-        // let go there and the surface solved again. Twice at most, and what is carried only shrinks.
-        var astray = new List<(double U, double V)>();
-        double[]? last = null;
-        for (int pass = 0; ; pass++)
-        {
-            var limits = LimitsOf(layout, body, line, skins.Value, options.LineToleranceMm);
-            var seam = options.OnLine ? HeightFieldSeam.Prepare(line, body, skins.Value, layout, options, astray) : null;
-            if (seam is not null) limits = seam.Hold(limits);
-            if (options.WallMm > 0.0 && mould is { IsEmpty: false })
-                limits = WithWalls(limits, layout, mould, options.WallMm, seam?.Ring);
-            if (square) limits = WithMould(limits, layout, mould!);
+        var limits = LimitsOf(layout, body, line, skins.Value, options.LineToleranceMm);
+        var seam = options.OnLine ? HeightFieldSeam.Prepare(line, body, skins.Value, layout, options) : null;
+        if (seam is not null) limits = seam.Hold(limits);
+        if (options.WallMm > 0.0 && mould is { IsEmpty: false })
+            limits = WithWalls(limits, layout, mould, options.WallMm, seam?.Ring);
+        if (square) limits = WithMould(limits, layout, mould!);
 
-            // Letting the line go in a few places moves the surface only round them, so a later pass
-            // starts from the surface the one before it left and has little to do.
-            var solved = Solve(layout, limits, options, start, last);
-            if (seam is null) return solved;
-
-            last = solved.Heights;
-
-            var meshed = seam.Mesh(solved);
-            if (pass == MostPasses) return meshed;
-
-            var found = seam.Astray(meshed, body, skins.Value);
-            if (found.Count == 0 || Environment.GetEnvironmentVariable("FABOLUS_TMP_ASTRAY") == "off") return meshed; // TEMPORARY
-
-            astray.AddRange(found);
-        }
+        var solved = Solve(layout, limits, options, start);
+        return seam is null ? solved : seam.Mesh(solved);
     }
-
-    /// <summary>How many times a surface that carries the line is solved again after the line has been let go where the surface went astray.</summary>
-    private const int MostPasses = 2;
 
     /// <summary>
     /// The grid the surface is solved on, with every height at zero: over everything the tools have to
@@ -461,9 +438,8 @@ public static class HeightFieldParting
     /// from anywhere that knows which side of the surface a part of the body belongs on.
     /// </summary>
     /// <param name="start">The height the solve starts from, which is what it stays at wherever nothing limits it.</param>
-    /// <param name="from">A surface to start from, one height a node, when one close to the answer is known: the solve then only finishes it on the full grid. Null to solve from nothing, coarse to fine.</param>
     public static HeightFieldGrid Solve(
-        HeightFieldGrid layout, HeightFieldLimits limits, HeightFieldOptions options, double start, double[]? from = null)
+        HeightFieldGrid layout, HeightFieldLimits limits, HeightFieldOptions options, double start)
     {
         double slope = options.MaxSlopeDeg >= 89.999
             ? double.PositiveInfinity
@@ -472,18 +448,9 @@ public static class HeightFieldParting
         // A surface that runs at a slope is the level one solved from a plane at that slope: every
         // height that goes in has the plane taken off it, and the answer has it put back.
         bool runs = limits.RunU != 0.0 || limits.RunV != 0.0;
-        if (from is not null && from.Length != layout.Nu * layout.Nv) from = null;
-        if (from is not null && runs)
-        {
-            from = (double[])from.Clone();
-            for (int j = 0; j < layout.Nv; j++)
-                for (int i = 0; i < layout.Nu; i++)
-                    from[(j * layout.Nu) + i] -= PlaneAt(limits, layout, i, j);
-        }
-
         var heights = Cascade(
             layout.Nu, layout.Nv, runs ? FromThePlane(limits, layout) : limits, layout.Cell, slope, options.HoldLine,
-            Math.Max(options.InsideMm, 0.0), start, from);
+            Math.Max(options.InsideMm, 0.0), start);
         if (runs)
             for (int j = 0; j < layout.Nv; j++)
                 for (int i = 0; i < layout.Nu; i++)
@@ -1208,20 +1175,8 @@ public static class HeightFieldParting
     /// add detail.
     /// </summary>
     private static double[] Cascade(
-        int nu, int nv, HeightFieldLimits limits, double cell, double slope, bool held, double inside, double start,
-        double[]? from = null)
+        int nu, int nv, HeightFieldLimits limits, double cell, double slope, bool held, double inside, double start)
     {
-        // Given a surface to start from, only the full grid is left to do.
-        if (from is not null)
-        {
-            var finest = Coarsen(nu, nv, limits, 1, inside);
-            for (int n = 0; n < finest.H.Length; n++)
-                finest.H[n] = Math.Clamp(from[n], finest.Low[n], finest.High[n]);
-
-            Relax(finest, cell, slope, held, 800);
-            return finest.H;
-        }
-
         int stride = CoarsestStride;
         while (stride > 1 && ((nu - 1) / stride < 4 || (nv - 1) / stride < 4)) stride /= 2;
 
