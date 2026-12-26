@@ -122,7 +122,9 @@ public class PartingLineNoiseStudy
     /// <summary>
     /// The app's line faired at a grid of settings: how smooth it comes out, how far it lands from the
     /// line it started as, and how much of it is outside the middle of the wall or outside the wall.
-    /// FABOLUS_FAIRING_GRID picks the grid: "length", "wall", "surface", or all three by default.
+    /// FABOLUS_FAIRING_GRID picks the grid: "length", "wall", "surface", or all three by default;
+    /// also "one", "float", "facet", "lf", "pick" and "long". FABOLUS_FAIRING moves the setting the
+    /// grid is varied about, as for the pictures.
     /// </summary>
     [DiagnosticTheory]
     [InlineData("chin.3mf")]
@@ -151,8 +153,10 @@ public class PartingLineNoiseStudy
         var traced = _sut.GeneratePartingLineFromBody(body, LineRecipe).Value;
         string grid = Environment.GetEnvironmentVariable("FABOLUS_FAIRING_GRID")?.Trim().ToLowerInvariant() ?? "";
 
+        // Every grid varies one thing about a basis: the view's setting, or FABOLUS_FAIRING if set, so
+        // that the wall's share (say) can be swept at a length other than the default.
         var settings = new List<(string Name, PartingLineFairingOptions Options)>();
-        var basis = PartingLineFairingOptions.Default;
+        var basis = FairingFromEnvironment();
         if (grid is "" or "length")
             foreach (double length in new[] { 1.5, 2.5, 4.0, 6.0 })
                 settings.Add(($"L {length:F1}, wall {basis.WallShare:F2}, off 0", basis with { LengthMm = length }));
@@ -171,6 +175,13 @@ public class PartingLineNoiseStudy
             foreach (double length in new[] { 2.5, 4.0 })
                 foreach (double off in new[] { 0.0, 0.25, 0.5 })
                     settings.Add(($"L {length:F1}, wall {basis.WallShare:F2}, off {off:F2}", basis with { LengthMm = length, SurfaceToleranceMm = off }));
+        if (grid is "facet")
+            foreach (double facet in new[] { 0.0, 0.1, 0.25, 0.5, 1.0 })
+                settings.Add(($"L {basis.LengthMm:F1}, wall {basis.WallShare:F2}, facet {facet:F2}", basis with { FacetAllowanceMm = facet }));
+        if (grid is "lf")
+            foreach (double length in new[] { 2.5, 3.0, 3.5, 4.0 })
+                foreach (double facet in new[] { 0.0, 0.1, 0.25 })
+                    settings.Add(($"L {length:F1}, wall {basis.WallShare:F2}, facet {facet:F2}", basis with { LengthMm = length, FacetAllowanceMm = facet }));
         if (grid is "long")
             foreach (double length in new[] { 2.5, 4.0, 6.0 })
                 foreach (double off in new[] { 0.5, 1.0 })
@@ -293,6 +304,84 @@ public class PartingLineNoiseStudy
             }
 
             _out.WriteLine($"  loop {l}: {sharp} turn(s) over 25 deg: {facets} over a facet edge, {onBound} on the wall's bound, {sharp - facets - onBound} free; {report.HeldByWall} of {report.Points} points held");
+        }
+    }
+
+    /// <summary>
+    /// Every point of the faired line that lies outside the wall as the wall reads at that point, with
+    /// what the bound was at its station: so that a line that left the wall can be told from a wall
+    /// that reads differently a millimetre along.
+    /// </summary>
+    [DiagnosticTheory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void WhereTheLineLeavesTheWall(string file)
+    {
+        var options = FairingFromEnvironment();
+        var mould = SavedMoulds.Mould(SavedMoulds.Open(_engine, Asset(file)).Value).Value;
+        var body = _sut.GetBodyMesh(mould).Value;
+        var mesh = body.Mesh;
+        var index = _engine.Spatial.IndexFor(mesh).Value;
+        using var projector = new BodySkin(index);
+
+        double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
+        var closed = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();
+        var bands = PartingStrategy.Rims(closed, wall)
+            .Where(r => r.Kind == PartingRimKind.Wall)
+            .Select(r => new PartingBand(closed[r.ContourIndices[0]], closed[r.ContourIndices[1]]))
+            .ToList();
+
+        var traced = _sut.GeneratePartingLineFromBody(body, LineRecipe).Value;
+        _out.WriteLine($"=== {file}: L {options.LengthMm:F1}, wall {options.WallShare:F2}, off {options.SurfaceToleranceMm:F2}");
+
+        for (int l = 0; l < traced.Loops.Count; l++)
+        {
+            var loop = traced.Loops[l].ToArray();
+            var band = bands.OrderBy(b => loop.Where((_, i) => i % Math.Max(loop.Length / 16, 1) == 0)
+                .Average(p => Math.Min(PartingBand.Closest(p, b.First).Distance, PartingBand.Closest(p, b.Second).Distance)))
+                .FirstOrDefault();
+            if (band is null) continue;
+
+            var fair = PartingLineFairing.Fair(loop, band, out var report, options, projector);
+            var held = report.HeldAt.ToHashSet();
+
+            (double At, double Width, Vector3 Middle, Vector3 Across) Read(Vector3 p)
+            {
+                var a = PartingBand.Closest(p, band.First).Point;
+                var b = PartingBand.Closest(p, band.Second).Point;
+                var chord = b - a;
+                double at = chord.LengthSquared < 1e-12 ? 0.5 : (p - a).Dot(chord) / chord.LengthSquared;
+                return (at, chord.Length, (a + b) * 0.5, chord.Length < 1e-9 ? Vector3.Zero : chord / chord.Length);
+            }
+
+            var widths = loop.Select(p => Read(p).Width).OrderBy(w => w).ToArray();
+            double median = widths[widths.Length / 2];
+            int outside = 0;
+            for (int i = 0; i < fair.Length; i++)
+            {
+                var now = Read(fair[i]);
+                var was = Read(loop[i]);
+                bool wasOut = was.At < 0.0 || was.At > 1.0;
+                if (now.At >= 0.0 && now.At <= 1.0) continue;
+                outside++;
+
+                var tangent = (loop[(i + 1) % loop.Length] - loop[(i - 1 + loop.Length) % loop.Length]).Normalize();
+                var move = fair[i] - loop[i];
+                double inStation = (fair[i] - was.Middle).Dot(was.Across);
+                double tracedOffset = (loop[i] - was.Middle).Dot(was.Across);
+                _out.WriteLine(
+                    $"  loop {l} point {i,4}: now at {now.At,6:F2} of a wall {now.Width,5:F2} mm; traced at {was.At,5:F2} of {was.Width,5:F2} mm{(wasOut ? " (OUT)" : "")}; " +
+                    $"moved {move.Length,5:F2} mm ({move.Dot(tangent),5:F2} along, {move.Dot(was.Across),5:F2} across); in its station: {inStation,5:F2} mm from the middle, traced {tracedOffset,5:F2}; " +
+                    $"{(held.Contains(i) ? "held" : "not held")}{(was.Width > median * 3.0 ? ", station unbounded" : "")}");
+            }
+
+            _out.WriteLine($"  loop {l}: {outside} of {fair.Length} points outside the wall as read at the point; median width {median:F2} mm");
         }
     }
 

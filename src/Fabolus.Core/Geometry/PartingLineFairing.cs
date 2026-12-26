@@ -12,12 +12,12 @@ public sealed record PartingLineFairingOptions
     /// nothing local can say it. The creases the line is placed between are found on mesh edges, so
     /// each is known to within about half an edge, and the body's facets sit a few tenths of a
     /// millimetre under a rounded rim's true surface: both errors are as large at one sample as the
-    /// wobble being removed, and only show up as errors against their neighbours. At 2.5 mm the line
-    /// keeps half of a wave 15 mm long, a fifteenth of one 8 mm long (which is two edges of these
-    /// bodies' meshes there and back), and nine tenths of one 30 mm long.
+    /// wobble being removed, and only show up as errors against their neighbours. At 3 mm the line
+    /// keeps half of a wave 19 mm long, a thirtieth of one 8 mm long (which is two edges of these
+    /// bodies' meshes there and back), and seven eighths of one 30 mm long.
     /// </para>
     /// </summary>
-    public double LengthMm { get; init; } = 2.5;
+    public double LengthMm { get; init; } = 3.0;
 
     /// <summary>
     /// How much of the rim wall the line may use, as a share of the wall's half-width either side of
@@ -64,12 +64,20 @@ public sealed record PartingLineFairingOptions
 
     /// <summary>
     /// How far off the facets, either side, the line may sit while it is being faired for a result
-    /// that is to lie on them (<see cref="SurfaceToleranceMm"/> of zero), in mm. The curve is found a
-    /// little off the facets and then put back, because a curve made to be straight <em>on</em> the
-    /// facets dodges sideways round every one of them. Not used for a line that is allowed to float:
-    /// that one is faired inside the room it is given and needs no putting back.
+    /// that is to lie on them (<see cref="SurfaceToleranceMm"/> of zero), in mm; it is put back on its
+    /// nearest facet afterwards. Zero, the default, fairs the line on the facets themselves and there
+    /// is nothing to put back. Not used for a line that is allowed to float: that one is faired inside
+    /// the room it is given.
+    ///
+    /// <para>
+    /// An allowance lets the curve cut the corner where it crosses an edge of the body, which lowers
+    /// the sharpest turn it makes over such an edge. But the putting back is one last move that
+    /// nothing makes fair. Measured on the eight saved bodies the line zigzags less with no allowance
+    /// than with any, and with half a millimetre the kink it left where one body's rim is notched made
+    /// a sliver of mould between the halves that the cut could not clear.
+    /// </para>
     /// </summary>
-    public double FacetAllowanceMm { get; init; } = 0.5;
+    public double FacetAllowanceMm { get; init; }
 
     /// <summary>How many rounds the solve may take. It stops early once nothing moves.</summary>
     public int MaxIterations { get; init; } = 400;
@@ -115,11 +123,11 @@ public sealed record PartingLineFairingReport(
 ///
 /// <para>
 /// Why the trace needs it. Measured on the eight saved bodies, the noise is not made by any one stage
-/// that could be mended. The two creases come from the detector as chains of mesh edges and turn 8 to
-/// 26 degrees RMS between samples 2 mm apart; the offset line is one of them walked across the wall,
+/// that could be mended. The two creases come from the detector as chains of mesh edges and turn 6 to
+/// 27 degrees RMS between samples 2 mm apart; the offset line is one of them walked across the wall,
 /// so it has the same shape; and the finishing flow centres each point between the nearest points of
 /// those same two creases, which is a noisy target. Separately, a perfectly smooth curve put onto the
-/// body turns 10 to 22 degrees RMS on seven of the eight, all of it along the surface normal: that is
+/// body turns 10 to 18 degrees RMS on seven of the eight, all of it along the surface normal: that is
 /// the facets. Passes of local averaging cannot remove either without also shrinking every real bend,
 /// and a projection after each pass puts the second back.
 /// </para>
@@ -194,8 +202,8 @@ public static class PartingLineFairing
         double keptTolerance = Math.Max(options.SurfaceToleranceMm, 0.0);
 
         // A line that may float is faired in the room it will be left in: outside the facets, by no
-        // more than it is allowed. One that is to lie on them is faired a little off them either side
-        // and put back afterwards.
+        // more than it is allowed. One that is to lie on them is faired on them, or as far off them
+        // either side as the allowance says and put back afterwards.
         var side = projector as ISurfaceSide;
         bool floats = keptTolerance > 0.0 && side is not null;
         double fitTolerance = floats ? keptTolerance : Math.Max(keptTolerance, options.FacetAllowanceMm);
@@ -237,8 +245,8 @@ public static class PartingLineFairing
         var fair = Solve(loop, stiffness, (i, p, near) => Hold(i, p, near, fitTolerance), options.MaxIterations, out int iterations);
 
         // Put back to where the caller allows. With nothing allowed off the surface this is the fair
-        // curve's nearest point on the facets: it rises and falls as they do, and runs along the wall
-        // as the curve did. A line that floats is already where it may be, and this changes nothing.
+        // curve's nearest point on the facets. A line faired on the facets, and one that floats, are
+        // already where they may be, and this changes nothing.
         var result = new Vector3[n];
         for (int i = 0; i < n; i++)
             result[i] = projector is null ? fair[i] : Place(fair[i], keptTolerance);
