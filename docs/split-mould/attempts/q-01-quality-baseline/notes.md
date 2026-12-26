@@ -253,9 +253,10 @@ the figure at the decided wall is given after an arrow.
    ladders were 18.4 mm on larynx_large, 14.9 on chin and 15.7 on nose, with 11.5, 11.2 and 10.5 mm
    turned down as still too thin, so the wall decided on is 15 mm and 1.5% of the body's longest side.
    At that wall the land is 15.8 to 20.3 mm, the height field's thinnest section 9 to 19% of the half on
-   six bodies (3 to 5.8% on chin and larynx_large, which is 2), and no half tips under 9°. *For the mould step:* the app's wall slider stops at
-   15.0 mm (it starts at 2.5 mm on a 5 mm base), and the decided rule gives 15.8 to 18.4 mm on these
-   bodies, so none of the walls that were picked can be set in the app today. Nothing was changed there.
+   six bodies (3 to 5.8% on chin and larynx_large, which is 2), and no half tips under 9°. *For the
+   mould step:* the app's wall slider stops at 15.0 mm (it starts at 2.5 mm on a 5 mm base), and the
+   decided rule gives 15.8 to 18.4 mm on these bodies, so none of the walls that were picked can be
+   set in the app today. Nothing was changed there.
 2. **Halves that run out to a point.** chin and larynx_large on both meshes, scalp on the loft.
    *Number:* thin end, of the wall: chin 0 / 0 → 0.01 / 0.00 (0.2 and 0.0 mm of a 16.4 mm wall),
    larynx_large 0 / 0 → 0.10 / 0.08, scalp's loft upper half 0 → 0.13. *From:* the surface, on a mould
@@ -267,8 +268,8 @@ the figure at the decided wall is given after an arrow.
    comes to a point. Where chin's upper half is thinnest the face leans 24° and the pull 26°, so the
    face is already square to the pull there and still leaves nothing. The likely reason, read off the
    edge-on tile and not measured: the line there is far more than a wall below that end, and a face at
-   that lean reaches the side wall before it reaches the top. The
-   lower halves lean further than the pull (41° on chin, 26° on larynx_large). The one half that agrees
+   that lean reaches the side wall before it reaches the top. The lower halves lean further than the
+   pull (41° on chin, 26° on larynx_large). The one half that agrees
    with the paper is scalp's lower on the loft: 0.77 where the paper says 0.76. No half of the two
    leaning bodies turns toward the way the mould was carried up before it gets to a flat end, which is
    what would keep the wall.
@@ -281,10 +282,10 @@ the figure at the decided wall is given after an arrow.
    wall: larynx_large's at x -96.1, y 31.9, z -6.5 on four of the five meshes and at both walls,
    larynx_small's at 33.9, -25.0, -19.2 on four meshes with two more of the height field's own beside
    it (the table is in q-05). So they are made at the cavity or a channel and not at the outer wall.
-   The height-field path has no clearing pass, so one crumb refuses it. It
-   happens at 2 mm and at the decided wall alike and not on the saved moulds, so it is the rebuild that
-   brings it out and not the wall (see 15). Nothing of it shows in a picture; it ranks here because a
-   refused split is no mould at all.
+   The height-field path has no clearing pass, so one crumb refuses it. It happens at 2 mm and at the
+   decided wall alike, and on the saved moulds the height field leaves no crumb on any body, so it is
+   the rebuild that brings it out and not the wall (see 15). Nothing of it shows in a picture; it
+   ranks here because a refused split is no mould at all.
 4. **Knife edges where the mating face leaves the mould.** Every body as saved. *Number:* length of
    that curve under 60°, upper / lower: chin 174 / 106 mm → 54 / 59, larynx_large 99 / 173 → 79 / 140,
    scalp 96 / 25 → 0 / 0 (loft 126 / 11 → 116 / 0), larynx_small 36 / 32 → 25 / 0, ear 2 / 44, eye
