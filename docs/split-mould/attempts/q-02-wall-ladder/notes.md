@@ -4,7 +4,7 @@
 
 The owner's judgement of the round-1 moulds as too thin turned out to be about proportion, not about a
 number of millimetres: a wall is thin or thick for the size of the mould it is on, and a half that
-looks as if it would fall over when printed is too thin whatever its wall measures. Every fixture
+looks as if it could not stand on its own once made is too thin whatever its wall measures. Every fixture
 holds a mould with a 2 mm wall, which is 0.9% of the longest side of the largest body and 3.8% of the
 smallest. So the wall has to be chosen as a share, and chosen by eye. This attempt makes the switch
 that builds a mould at a share, and the picture to choose from.
@@ -86,6 +86,11 @@ than the wall.
   order the bodies differently. The files beside the sheets hold every size needed to work either out.
 - The standing measure assumes a half of even density on a bench, stood on one of the mould's flat
   ends. It says nothing of how a slicer would lay the half down.
+- Found later (see q-04): these rungs were recorded before the scorecard carried a fixture's air
+  channels up with the wall, which the app's mould view does. On every rung with a top thicker than
+  about 4 mm the channels stop inside the top and the cavity is closed. The walls were picked from
+  the outsides and the thickness of the halves, which that does not change; the sheets show channel
+  stubs where a mould from the app would show channels running out through the top.
 
 ## Kept
 

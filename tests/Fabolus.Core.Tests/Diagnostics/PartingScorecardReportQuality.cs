@@ -206,6 +206,65 @@ internal static partial class PartingScorecardReport
                 $"{F2(mould["built"], "baseMm")} / {F2(mould["built"], "topMm")}",
                 F1(mould, "wallPctOfBodyLongestSide"), F1(mould, "wallPctOfMouldLongestSide"));
         }
+
+        // A rebuilt mould in more than one part: said here because no picture shows it. A part well
+        // inside the mould on every side is the cavity, closed in by a top its channels do not reach
+        // through.
+        static bool Inside(JsonNode? part, JsonNode? against)
+        {
+            if (part?["boundsMin"] is not JsonArray { Count: 3 } low || part["boundsMax"] is not JsonArray { Count: 3 } high) return false;
+            if (against?["rebuiltBoundsMin"] is not JsonArray { Count: 3 } least || against["rebuiltBoundsMax"] is not JsonArray { Count: 3 } most) return false;
+
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (low[axis]!.GetValue<double>() - least[axis]!.GetValue<double>() < 0.5) return false;
+                if (most[axis]!.GetValue<double>() - high[axis]!.GetValue<double>() < 0.5) return false;
+            }
+
+            return true;
+        }
+
+        var sealedIn = new List<string>();
+        var inParts = new List<string>();
+        foreach (var (body, card) in cards)
+        {
+            var against = card["mould"]?["againstSaved"];
+            if (against?["rebuiltPartsBeyondTheFirst"] is not JsonArray { Count: > 0 } more) continue;
+
+            if (more.Count == 1 && Inside(more[0], against))
+            {
+                double below = against!["rebuiltBoundsMax"]![2]!.GetValue<double>() - more[0]!["boundsMax"]![2]!.GetValue<double>();
+                sealedIn.Add(Invariant($"{body} ({below:0.#} mm)"));
+            }
+            else
+            {
+                inParts.Add($"{body} ({more.Count + 1} parts)");
+            }
+        }
+
+        if (sealedIn.Count > 0)
+        {
+            md.AppendLine();
+            md.AppendLine(
+                $"**The cavity is closed inside the rebuilt mould on {sealedIn.Count} of {cards.Count}: {string.Join(", ", sealedIn)}.** " +
+                "The mould is two parts, its outside and its cavity, with nothing joining them: its air channels end that far below its top.");
+        }
+
+        // The channels of a mould built at other offsets are carried up with its top, as the app does.
+        var carried = cards.Where(c => Flag(c.Card["mould"]?["channels"], "carriedUpToTheNewTop") == true).ToList();
+        if (carried.Count > 0)
+        {
+            double above = Number(carried[0].Card["mould"]!["channels"]!, "endAboveTheTopMm") ?? double.NaN;
+            md.AppendLine();
+            md.AppendLine(Invariant(
+                $"Air channels: on {carried.Count} of {cards.Count} the fixture's channels were carried up to end {above:0.#} mm above the rebuilt mould, as the app's mould view does when the wall is changed. Saved and built lengths are under `mould.channels` in the body's file."));
+        }
+
+        if (inParts.Count > 0)
+        {
+            md.AppendLine();
+            md.AppendLine($"**The rebuilt mould is in more than one part on: {string.Join(", ", inParts)}.** See `mould.againstSaved` in the body's file.");
+        }
     }
 
     /// <summary>The short table that sits beside the gates: one row a body and parting mesh, one word at the end.</summary>
