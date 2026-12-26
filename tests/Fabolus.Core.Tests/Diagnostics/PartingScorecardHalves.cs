@@ -34,12 +34,19 @@ public partial class PartingScorecard
     private static readonly Rgb ThinOwn = new(70, 130, 255);
     private static readonly Rgb MarkRough = new(255, 240, 60);
     private static readonly Rgb MarkEdge = new(120, 255, 120);
+    private static readonly Rgb MarkHole = new(255, 255, 255);
+    private static readonly Rgb MarkThinnest = new(255, 90, 215);
+    private static readonly Rgb MarkTip = new(120, 255, 120);
+
+    /// <summary>A tile of the sheet that shows both halves pulled apart and stood up: three to a row.</summary>
+    private const int StandTile = 592;
 
     /// <summary>The light well off to the upper left, raking across a face that is square to the camera.</summary>
     private static readonly RenderOptions Raked = RenderOptions.Default with { KeyInCamera = new Vector3(-0.62, 0.55, 0.56) };
 
     private readonly List<Tile> _halfTiles = [];
     private readonly List<Tile> _detailTiles = [];
+    private readonly List<Tile> _standTiles = [];
 
     private static string Shown(string sweep) => sweep == "MouldLoft" ? "Loft" : sweep == "HeightField" ? "Height field" : sweep;
 
@@ -60,7 +67,16 @@ public partial class PartingScorecard
             if (half.WorstPatch is { } thinnest) Box(raster, camera, thinnest.At, Fold);
             if (half.Roughest is { } roughest) Box(raster, camera, roughest.At, MarkRough);
             if (half.WorstEdge is { } worstEdge) Box(raster, camera, worstEdge.At, MarkEdge);
+            foreach (var (at, _) in half.Holes) Box(raster, camera, at, MarkHole, reach: 11);
+            MarkSharp(raster, camera, half.Sharp);
             _halfTiles.Add(new Tile(name, raster, half.Note));
+
+            // And across its thickness, which is the way a knife edge is seen.
+            var (edgeName, edgeLook, edgeUp) = EdgeOnView(half.Sharp, axis);
+            var edgeCamera = Camera.Fit(half.Mesh, new View(edgeName, edgeLook), HalfTile, HalfTile, upward: edgeUp);
+            var edgeOn = RenderHalf(half, edgeCamera, HalfTile, Options, line, thin: false);
+            MarkSharp(edgeOn, edgeCamera, half.Sharp);
+            _halfTiles.Add(new Tile(edgeName, edgeOn, half.EdgeNote));
 
             var squareOn = Camera.Fit(half.Mesh, new View("square on", toward), DetailTile, DetailTile);
             _detailTiles.Add(new Tile($"{name}: roughness",
@@ -114,12 +130,103 @@ public partial class PartingScorecard
         }
     }
 
+    /// <summary>
+    /// The three ways a pair of halves pulled apart along the parting axis is looked at to judge how
+    /// thick they are for their size: over the shoulder so the mating face of the nearer half shows,
+    /// edge on along the split so a half's thickness is seen against its height, and from above so
+    /// the footprint it would stand on is seen. The mould's base is down in the first two.
+    /// </summary>
+    private static (string Name, Vector3 Look, Vector3 Up)[] StandingViews(Vector3 axis)
+    {
+        var up = Vector3.UnitZ;
+        var side = up.Cross(axis);
+        side = side.Length < 1e-6 ? Vector3.UnitX : side.Normalize();
+        return
+        [
+            ("pulled apart, standing on the base", -((0.55 * axis) + (0.62 * side) + (0.56 * up)).Normalize(), up),
+            ("edge on, along the split", -side, up),
+            ("from above: the footprint", -up, -side),
+        ];
+    }
+
+    /// <summary>Pieces as one mesh, the first moved up the axis by half the gap and the rest down it, with what each face is.</summary>
+    private (IMesh Mesh, byte[] Kind) PulledApart(IReadOnlyList<IMesh> pieces, IReadOnlyList<byte[]> kinds, Vector3 axis, double gap)
+    {
+        var vertices = System.Collections.Immutable.ImmutableArray.CreateBuilder<Vector3>(pieces.Sum(p => p.VertexCount));
+        var triangles = System.Collections.Immutable.ImmutableArray.CreateBuilder<int>(pieces.Sum(p => p.Triangles.Length));
+        var kind = new List<byte>();
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var by = axis * (i == 0 ? gap / 2.0 : -gap / 2.0);
+            int offset = vertices.Count;
+            foreach (var p in pieces[i].Vertices) vertices.Add(p + by);
+            foreach (int corner in pieces[i].Triangles) triangles.Add(corner + offset);
+            kind.AddRange(kinds[i]);
+        }
+
+        var mesh = _engine.CreateMesh(vertices.MoveToImmutable(), triangles.MoveToImmutable(), pieces[0].Metadata).Value;
+        return (mesh, kind.ToArray());
+    }
+
+    /// <summary>
+    /// Both halves of one parting mesh pulled apart along the axis and stood on the mould's base: what
+    /// thin for its size and would tip are read off. The thinnest section of each half is boxed, and
+    /// from above the middle of the footprint edge each would tip over.
+    /// </summary>
+    private void DrawStanding(string sweep, IReadOnlyList<Half> halves, Vector3 axis)
+    {
+        if (halves.Count != 2) return;
+
+        var along = halves.SelectMany(h => h.Mesh.Vertices).Select(p => p.Dot(axis)).ToArray();
+        double gap = Math.Max(12.0, 0.55 * (along.Max() - along.Min()));
+        var (mesh, kind) = PulledApart([halves[0].Mesh, halves[1].Mesh], [halves[0].Kind, halves[1].Kind], axis, gap);
+        Vector3 Moved(int half, Vector3 p) => p + (axis * (half == 0 ? gap / 2.0 : -gap / 2.0));
+
+        static string Of(Dictionary<string, object?>? card, string key, string format) =>
+            card is not null && card.TryGetValue(key, out object? value) && value is double number
+                ? number.ToString(format, System.Globalization.CultureInfo.InvariantCulture)
+                : "-";
+
+        var views = StandingViews(axis);
+        for (int v = 0; v < views.Length; v++)
+        {
+            var (name, look, up) = views[v];
+            var camera = Camera.Fit(mesh, new View(name, look), StandTile, StandTile, upward: up);
+            var raster = MeshRasterizer.Render(mesh, camera, StandTile, StandTile, Options,
+                face => kind[face] switch { Cut => MatingFace, Cavity => CavityFace, Channel => ChannelFace, _ => OuterFace });
+
+            for (int h = 0; h < 2; h++)
+            {
+                if (halves[h].Thinnest is { } thinnest) Box(raster, camera, Moved(h, thinnest), MarkThinnest, reach: 12);
+                if (v == 2 && halves[h].Stand is { } stand && stand["betterEnd"] is string better
+                    && ((List<Dictionary<string, object?>>)stand["ends"]!).FirstOrDefault(e => (string)e["end"]! == better) is { } end
+                    && end.TryGetValue("tipsOverEdge", out object? edge) && edge is double[][] { Length: 2 } ends)
+                    MeshRasterizer.DrawPolyline(raster, camera,
+                        [Moved(h, new Vector3(ends[0][0], ends[0][1], ends[0][2])), Moved(h, new Vector3(ends[1][0], ends[1][1], ends[1][2]))],
+                        false, MarkTip, Options with { LineWidthPx = 2.6, OccludedAlpha = 1.0 });
+            }
+
+            string note = v switch
+            {
+                0 => $"thinnest section {Of(halves[0].Section, "thinnestMm", "0.0")} / {Of(halves[1].Section, "thinnestMm", "0.0")} mm = " +
+                     $"{Of(halves[0].Section, "thinnestPctOfLongestSide", "0.0")} / {Of(halves[1].Section, "thinnestPctOfLongestSide", "0.0")}% of its longest side",
+                1 => StandingNote([.. halves.Select(h => h.Stand).OfType<Dictionary<string, object?>>()])
+                     + $"; tall:narrow {Of(halves[0].Stand, "slenderness", "0.0")} / {Of(halves[1].Stand, "slenderness", "0.0")}",
+                _ => $"narrowest footprint {Of(halves[0].Stand, "footprintNarrowestMm", "0")} / {Of(halves[1].Stand, "footprintNarrowestMm", "0")} mm, " +
+                     $"height {Of(halves[0].Stand, "heightMm", "0")} / {Of(halves[1].Stand, "heightMm", "0")} mm",
+            };
+            _standTiles.Add(new Tile($"{(sweep == "HeightField" ? "Field" : Shown(sweep))}: {(v == 0 ? "pulled apart" : v == 1 ? "edge on" : "from above")}", raster, note));
+        }
+    }
+
     /// <summary>Holds a parting mesh's place on both sheets when it left no two halves to show.</summary>
     private void DrawNoHalves(string sweep, string reason)
     {
+        for (int k = 0; k < 3; k++) _standTiles.Add(Blank(StandTile, k == 0 ? Shown(sweep) : "", k == 0 ? reason : ""));
         foreach (string half in new[] { "upper", "lower" })
         {
             _halfTiles.Add(Blank(HalfTile, $"{Shown(sweep)}, {half} half", reason));
+            _halfTiles.Add(Blank(HalfTile, "", ""));
             for (int k = 0; k < 4; k++) _detailTiles.Add(Blank(DetailTile, k == 0 ? $"{Shown(sweep)}, {half} half" : "", k == 0 ? reason : ""));
         }
     }
@@ -127,12 +234,19 @@ public partial class PartingScorecard
     private void SaveHalves(string directory, string id)
     {
         if (_halfTiles.Count > 0)
-            ContactSheet.Save(Path.Combine(directory, id + "-halves.png"), _halfTiles, 2, HalfTile, Options.Background,
-                $"{id}: each half alone, from its mating side, lit from the upper left to show relief",
+            ContactSheet.Save(Path.Combine(directory, id + "-halves.png"), _halfTiles, 4, HalfTile, Options.Background,
+                $"{id}: each half alone, from its mating side lit from the upper left to show relief, then across its thickness",
                 [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace), ("channel", ChannelFace),
                  ("under 1 mm, made by the cut", ThinByCut), ("under 2 mm, made by the cut", ThinnishByCut),
                  ("under 2 mm in the mould already", ThinOwn), ("traced line", LineColour),
-                 ("box: thin patch", Fold), ("roughest", MarkRough), ("worst edge", MarkEdge)]);
+                 ("knife edge: under 45° thin, under 30° thick", MarkSharpColour),
+                 ("box: thin patch", Fold), ("roughest", MarkRough), ("worst edge", MarkEdge), ("hole", MarkHole)]);
+
+        if (_standTiles.Count > 0)
+            ContactSheet.Save(Path.Combine(directory, id + "-standing.png"), _standTiles, 3, StandTile, Options.Background,
+                $"{id}: both halves pulled apart along the parting axis, upper / lower: how thick they are for their size, and whether they would stand",
+                [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace), ("channel", ChannelFace),
+                 ("box: thinnest section", MarkThinnest), ("from above: the edge of its footprint it tips over", MarkTip)]);
 
         if (_detailTiles.Count > 0)
             ContactSheet.Save(Path.Combine(directory, id + "-halves-detail.png"), _detailTiles, 4, DetailTile, Options.Background,

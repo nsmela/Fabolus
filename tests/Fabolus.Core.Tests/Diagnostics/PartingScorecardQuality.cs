@@ -122,6 +122,12 @@ public partial class PartingScorecard
     /// <summary>Which faces of the uncut mould are cavity, settled once a body and read by every half.</summary>
     private byte[]? _mouldKind;
 
+    /// <summary>The mould's two flat ends, the planes of its least and greatest z: what a half is stood on.</summary>
+    private (double Min, double Max) _mouldEnds;
+
+    /// <summary>+1 where the uncut mould is wound so its faces' normals point out of it, −1 where they point in.</summary>
+    private double _mouldOutward = 1.0;
+
     // ==================================================================== line noise
 
     /// <summary>How noisy one line is. Lengths in mm, turning in degrees over the whole line.</summary>
@@ -457,11 +463,22 @@ public partial class PartingScorecard
         public bool Thin(int sample, double under) => Thickness[sample] < under && BackToBack[sample];
 
         // What the pictures are pointed at.
+        public Vector3? Thinnest { get; set; }
+        public Dictionary<string, object?>? Section { get; set; }
+        public Dictionary<string, object?>? Stand { get; set; }
+        public Dictionary<string, object?>? Exit { get; set; }
+
+        /// <summary>The pieces of the exit curve where this half ends in an edge under 45°.</summary>
+        public List<SharpEdge> Sharp { get; set; } = [];
         public (double AreaMm2, double MedianMm, Vector3 At)? WorstPatch { get; set; }
         public (double LocalRmsMm, Vector3 At)? Roughest { get; set; }
         public (double Mm, Vector3 At, string What)? WorstEdge { get; set; }
+
+        /// <summary>Every hole through this half's mating face, as its rim: for the picture.</summary>
+        public List<(Vector3 At, double PerimeterMm)> Holes { get; } = [];
         public List<(List<Vector3> Points, bool Closed)> CavityEdge { get; set; } = [];
         public string Note { get; set; } = "";
+        public string EdgeNote { get; set; } = "";
 
         public void Dispose() => Index.Dispose();
     }
@@ -543,6 +560,7 @@ public partial class PartingScorecard
         else
         {
             var toMould = mouldIndex.SignedDistances(all);
+            double mouldOutward = _mouldOutward;
             Parallel.For(0, faces, f =>
             {
                 if (Math.Abs(toMould[f]) > OnMouldMm)
@@ -552,6 +570,16 @@ public partial class PartingScorecard
                 }
 
                 var on = mouldIndex.ClosestPoint(all[f]);
+
+                // Where the mating face runs out of the mould at a shallow angle the half ends in a
+                // feather, and the back of the feather comes within a hundredth of the mould's own
+                // face. It faces the other way, which is how it is told from that face.
+                if (on.HasValue && (on.Value.Normal * mouldOutward).Dot(normal[f]) < 0.0)
+                {
+                    kind[f] = Cut;
+                    return;
+                }
+
                 kind[f] = on.HasValue && on.Value.Triangle >= 0 && on.Value.Triangle < mouldKind.Length
                     ? mouldKind[on.Value.Triangle]
                     : Outer;
@@ -666,6 +694,97 @@ public partial class PartingScorecard
         half.Thickness = thickness;
         half.BackToBack = backToBack;
         half.BySplit = bySplit;
+    }
+
+    /// <summary>The share of a half's wall, by area, that its thinnest section is the thicker edge of.</summary>
+    private const double ThinnestSharePct = 5.0;
+
+    /// <summary>
+    /// The half's thinnest section against its own size. A wall is thin or thick for the size of the
+    /// piece it is part of, so the figure that says whether a half looks flimsy is a proportion.
+    ///
+    /// <para>
+    /// The thickness is the one the thin parts are measured with: straight in from a point of the
+    /// surface to the next face of the same half, where that face is the other side of a wall. The
+    /// thinnest section is the thickness that a twentieth of that wall, by area, is thinner than; the
+    /// very least is always a feather edge and says nothing of the piece. It is given in millimetres
+    /// and as a share of the half's longest side, with the middle of the largest stretch of wall at or
+    /// under it, and beside it the thickness half the wall is under.
+    /// </para>
+    /// </summary>
+    private static Dictionary<string, object?> SectionCard(Half half)
+    {
+        Vector3 min = half.Mesh.Vertices[0], max = half.Mesh.Vertices[0];
+        foreach (var p in half.Mesh.Vertices)
+        {
+            min = min.ComponentMin(p);
+            max = max.ComponentMax(p);
+        }
+
+        var size = max - min;
+        double longest = Math.Max(size.X, Math.Max(size.Y, size.Z));
+
+        var wall = Enumerable.Range(0, half.Point.Length)
+            .Where(i => half.BackToBack[i] && double.IsFinite(half.Thickness[i]))
+            .OrderBy(i => half.Thickness[i]).ToArray();
+        double total = wall.Sum(i => half.Share[i]);
+        if (wall.Length == 0 || total <= 0.0)
+            return new Dictionary<string, object?> { ["longestSideMm"] = R1(longest), ["thinnestMm"] = null };
+
+        double At(double pct)
+        {
+            double want = total * pct / 100.0, run = 0.0;
+            foreach (int i in wall)
+            {
+                run += half.Share[i];
+                if (run >= want) return half.Thickness[i];
+            }
+
+            return half.Thickness[wall[^1]];
+        }
+
+        double thinnest = At(ThinnestSharePct), median = At(50.0);
+
+        // Where: the largest stretch of wall at or under that thickness, joined as the thin patches are.
+        var members = wall.TakeWhile(i => half.Thickness[i] <= thinnest).ToArray();
+        var grid = new PointGrid(half.Point, members, PatchLinkMm);
+        var parent = new Dictionary<int, int>(members.Length);
+        foreach (int i in members) parent[i] = i;
+
+        int Root(int i)
+        {
+            while (parent[i] != i) i = parent[i] = parent[parent[i]];
+            return i;
+        }
+
+        var near = new List<int>();
+        foreach (int i in members)
+        {
+            grid.Near(half.Point[i], PatchLinkMm, near);
+            foreach (int j in near)
+                if (j != i) parent[Root(j)] = Root(i);
+        }
+
+        var largest = members.GroupBy(Root).Select(g => g.ToArray()).OrderByDescending(g => g.Sum(i => half.Share[i])).First();
+        double area = largest.Sum(i => half.Share[i]);
+        var centre = Vector3.Zero;
+        foreach (int i in largest) centre += half.Point[i] * half.Share[i];
+        centre /= area;
+        int at = largest.OrderBy(i => half.Point[i].DistanceSquared(centre)).First();
+        half.Thinnest = half.Point[at];
+
+        return new Dictionary<string, object?>
+        {
+            ["sizeMm"] = new[] { R1(size.X), R1(size.Y), R1(size.Z) },
+            ["longestSideMm"] = R1(longest),
+            ["wallAreaMm2"] = R1(total),
+            ["thinnestMm"] = R(thinnest),
+            ["thinnestPctOfLongestSide"] = R(100.0 * thinnest / longest),
+            ["thinnestAt"] = Where(half.Point[at]),
+            ["thinnestStretchMm2"] = R1(area),
+            ["medianMm"] = R(median),
+            ["medianPctOfLongestSide"] = R(100.0 * median / longest),
+        };
     }
 
     /// <summary>
@@ -977,7 +1096,9 @@ public partial class PartingScorecard
         List<(List<Vector3> Points, bool Closed)> Cavity,
         Dictionary<int, List<(Vector3 A, Vector3 B)>> OuterOfPatch,
         Func<int, int> PatchOfFace,
-        List<(double LengthMm, double WedgeDeg)> Lip);
+        List<(double LengthMm, double WedgeDeg)> Lip,
+        List<(List<(Vector3 A, Vector3 B)> Rim, double PerimeterMm, double ChannelShare)> Holes,
+        List<(Vector3 A, Vector3 B)> CavitySegments);
 
     private static HalfEdges EdgesOf(Half half)
     {
@@ -1005,6 +1126,7 @@ public partial class PartingScorecard
         var firstOn = new Dictionary<long, int>(faces * 2);
         var cavity = new List<(int A, int B)>();
         var outer = new List<(int Face, int A, int B)>();
+        var away = new List<(int Face, int A, int B, bool Channel)>();    // every edge of the mating face that is not on the cavity
         var lip = new List<(double, double)>();
         Vector3 Centre(int face) => (vs[ts[3 * face]] + vs[ts[(3 * face) + 1]] + vs[ts[(3 * face) + 2]]) / 3.0;
         for (int f = 0; f < faces; f++)
@@ -1040,9 +1162,13 @@ public partial class PartingScorecard
                             lip.Add((length, ridge ? 180.0 - turn : 180.0 + turn));
                         }
                     }
-                    else if ((here == Cut ? there : here) == Outer) outer.Add((cutFace, a, b));
-
-                    // An edge against a channel is neither: the land does not end at a channel.
+                    else
+                    {
+                        // An edge against a channel is not outer wall: the land does not end at a channel.
+                        bool channel = (here == Cut ? there : here) == Channel;
+                        if (!channel) outer.Add((cutFace, a, b));
+                        away.Add((cutFace, a, b, channel));
+                    }
                 }
             }
 
@@ -1054,7 +1180,105 @@ public partial class PartingScorecard
             list.Add((vs[a], vs[b]));
         }
 
-        return new HalfEdges(Chain(cavity, i => vs[i]), outerOfPatch, Root, lip);
+        return new HalfEdges(Chain(cavity, i => vs[i]), outerOfPatch, Root, lip, HolesOf(away, Root, i => vs[i]),
+            cavity.Select(e => (vs[e.A], vs[e.B])).ToList());
+    }
+
+    /// <summary>
+    /// Holes through the mating face. A patch of mating face has one rim, where it runs out of the mould,
+    /// and its edge on the cavity. Any other closed ring of edge where it stops against the outer wall
+    /// or a channel is a hole in it: the cut came out through the far side of the half there, or a
+    /// channel comes up through the land. The rim is the longest ring a patch has, and may be broken
+    /// where the cavity itself reaches the outside; a hole is a ring that closes on itself and is not it.
+    /// </summary>
+    private static List<(List<(Vector3 A, Vector3 B)> Rim, double PerimeterMm, double ChannelShare)> HolesOf(
+        List<(int Face, int A, int B, bool Channel)> away, Func<int, int> patchOf, Func<int, Vector3> at)
+    {
+        var holes = new List<(List<(Vector3, Vector3)>, double, double)>();
+        foreach (var ofPatch in away.GroupBy(e => patchOf(e.Face)))
+        {
+            var edges = ofPatch.ToList();
+
+            // Rings: edges joined through the corners they share.
+            var ring = Enumerable.Range(0, edges.Count).ToArray();
+            int Ring(int e)
+            {
+                while (ring[e] != e) e = ring[e] = ring[ring[e]];
+                return e;
+            }
+
+            var at1 = new Dictionary<int, int>();
+            var degree = new Dictionary<int, int>();
+            for (int e = 0; e < edges.Count; e++)
+                foreach (int node in new[] { edges[e].A, edges[e].B })
+                {
+                    degree[node] = degree.GetValueOrDefault(node) + 1;
+                    if (at1.TryGetValue(node, out int other)) ring[Ring(e)] = Ring(other);
+                    else at1[node] = e;
+                }
+
+            var rings = Enumerable.Range(0, edges.Count).GroupBy(Ring)
+                .Select(g =>
+                {
+                    var own = g.Select(e => edges[e]).ToList();
+                    double length = own.Sum(e => at(e.A).DistanceTo(at(e.B)));
+                    double channel = own.Where(e => e.Channel).Sum(e => at(e.A).DistanceTo(at(e.B)));
+                    bool closed = own.All(e => degree[e.A] % 2 == 0 && degree[e.B] % 2 == 0);
+                    return (Own: own, Length: length, Channel: channel, Closed: closed);
+                })
+                .OrderByDescending(r => r.Length)
+                .ToList();
+
+            foreach (var r in rings.Skip(1))
+                if (r.Closed && r.Length > 1e-6)
+                    holes.Add((r.Own.Select(e => (at(e.A), at(e.B))).ToList(), r.Length, r.Channel / r.Length));
+        }
+
+        return holes;
+    }
+
+    /// <summary>
+    /// The holes through one half's mating face. A ring that is mostly channel is a channel coming up
+    /// through the land, which the mould was given and no split made; the rest the cut made.
+    /// </summary>
+    private static Dictionary<string, object?> HolesCard(Half half, HalfEdges edges)
+    {
+        static double ToSegment(Vector3 p, Vector3 a, Vector3 b)
+        {
+            var along = b - a;
+            double length2 = along.Dot(along);
+            double t = length2 < 1e-18 ? 0.0 : Math.Clamp((p - a).Dot(along) / length2, 0.0, 1.0);
+            return p.DistanceTo(a + (along * t));
+        }
+
+        var made = edges.Holes.Where(h => h.ChannelShare < 0.5).ToList();
+        (double Mm, Vector3 At)? nearest = null;
+        (double Mm, Vector3 At)? largest = null;
+        foreach (var hole in made)
+        {
+            Vector3 centre = default;
+            foreach (var (a, b) in hole.Rim) centre += (a + b) / (2.0 * hole.Rim.Count);
+            half.Holes.Add((centre, hole.PerimeterMm));
+            if (largest is null || hole.PerimeterMm > largest.Value.Mm) largest = (hole.PerimeterMm, centre);
+
+            foreach (var (a, _) in hole.Rim)
+                foreach (var (c, d) in edges.CavitySegments)
+                {
+                    double mm = ToSegment(a, c, d);
+                    if (nearest is null || mm < nearest.Value.Mm) nearest = (mm, a);
+                }
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["count"] = made.Count,
+            ["perimeterMm"] = R1(made.Sum(h => h.PerimeterMm)),
+            ["largestPerimeterMm"] = largest is { } big ? R1(big.Mm) : null,
+            ["largestAt"] = largest is { } where ? Where(where.At) : null,
+            ["nearestToCavityEdgeMm"] = nearest is { } near ? R(near.Mm) : null,
+            ["nearestAt"] = nearest is { } there ? Where(there.At) : null,
+            ["channelMouths"] = edges.Holes.Count - made.Count,
+        };
     }
 
     /// <summary>Loose edges joined end to end into lines, open or closed. A vertex where more or fewer than two meet ends a line.</summary>
@@ -1446,6 +1670,8 @@ public partial class PartingScorecard
 
         using var own = Survey("mould", mould.Mesh, bodyIndex, null);
         _mouldKind = own.Kind;
+        _mouldEnds = (mould.Mesh.Vertices.Min(p => p.Z), mould.Mesh.Vertices.Max(p => p.Z));
+        _mouldOutward = OutwardOf(mould.Mesh);
         MeasureThickness(own);
         double total = own.TotalArea, under1 = 0.0, under2 = 0.0;
         for (int i = 0; i < own.Point.Length; i++)
@@ -1506,6 +1732,9 @@ public partial class PartingScorecard
                 MeasureThickness(half);
                 MeasureRoughness(half, axis);
                 var edges = EdgesOf(half);
+                var (exit, sharp) = ExitOf(half.Mesh, half.Kind);
+                half.Exit = exit;
+                half.Sharp = sharp;
 
                 var card = new Dictionary<string, object?>
                 {
@@ -1514,12 +1743,19 @@ public partial class PartingScorecard
                     ["matingAreaMm2"] = R1(half.AreaOf(Cut)),
                     ["samples"] = half.Point.Length,
                     ["thin"] = ThinCard(half),
+                    ["section"] = SectionCard(half),
+                    ["standUp"] = StandUpCard(half.Mesh, _mouldEnds.Min, _mouldEnds.Max),
                     ["roughness"] = RoughCard(half),
                     ["cavityEdge"] = CavityEdgeCard(half, edges, line),
                     ["land"] = LandCard(half, edges, line),
+                    ["holes"] = HolesCard(half, edges),
+                    ["exit"] = exit,
                 };
                 cards.Add(card);
                 half.Note = NoteOf(card);
+                half.EdgeNote = EdgeNoteOf(card);
+                half.Section = (Dictionary<string, object?>)card["section"]!;
+                half.Stand = (Dictionary<string, object?>)card["standUp"]!;
             }
 
             var result = new Dictionary<string, object?>
@@ -1527,9 +1763,21 @@ public partial class PartingScorecard
                 ["measured"] = true,
                 ["halves"] = cards,
                 ["curving"] = CurvingCard(surveyed, line, axis),
+
+                // A mould is carried straight up z. Where the halves do not pull apart square to
+                // that, the mating face runs at a slant through the block and each half is a wedge.
+                ["wedge"] = new Dictionary<string, object?>
+                {
+                    ["pullOffSquareDeg"] = R1(Math.Asin(Math.Clamp(Math.Abs(axis.Normalize().Z), 0.0, 1.0)) * 180.0 / Math.PI),
+                    ["thinEndOverThickEnd"] = cards.Select(c => ((Dictionary<string, object?>)c["standUp"]!)["thinEndOverThickEnd"]).ToArray(),
+                },
             };
 
-            if (draw) DrawHalves(sweep, surveyed, line, axis);
+            if (draw)
+            {
+                DrawHalves(sweep, surveyed, line, axis);
+                DrawStanding(sweep, surveyed, axis);
+            }
 
             result["ms"] = clock.ElapsedMilliseconds;
             return result;
@@ -1545,15 +1793,26 @@ public partial class PartingScorecard
         }
     }
 
-    /// <summary>The line under a half's picture: the three figures a glance should be checked against.</summary>
+    /// <summary>The line under a half's picture from its mating side: the figures of the face a glance should be checked against.</summary>
     private static string NoteOf(Dictionary<string, object?> card)
     {
         var rough = (Dictionary<string, object?>)card["roughness"]!;
         var thin = (Dictionary<string, object?>)card["thin"]!;
         var land = (Dictionary<string, object?>)card["land"]!;
         var edge = (Dictionary<string, object?>)card["cavityEdge"]!;
+        var section = (Dictionary<string, object?>)card["section"]!;
+        int holes = card["holes"] is Dictionary<string, object?> h && h["count"] is int count ? count : 0;
         return FormattableString.Invariant(
-            $"rough p99 {Get(rough, "p99Mm"):0.00} mm, edge wobble {Get(edge, "wobbleRmsMm"):0.00} mm, cut thin <1 mm {Get(thin, "under1BySplitMm2"):0} mm2, land p10 {Get(land, "p10Mm"):0.0} mm");
+            $"land p10 {Get(land, "p10Mm"):0.0} mm · thinnest {Get(section, "thinnestMm"):0.0} mm = {Get(section, "thinnestPctOfLongestSide"):0.0}% · rough p99 {Get(rough, "p99Mm"):0.00} · edge wobble {Get(edge, "wobbleRmsMm"):0.00} · cut thin <1 mm {Get(thin, "under1BySplitMm2"):0} mm²")
+            + (holes > 0 ? $" · {holes} hole{(holes == 1 ? "" : "s")}" : "");
+    }
+
+    /// <summary>The line under a half's picture across its thickness: whether it stands, and how sharply it ends.</summary>
+    private static string EdgeNoteOf(Dictionary<string, object?> card)
+    {
+        var stand = (Dictionary<string, object?>)card["standUp"]!;
+        string standing = stand["tippingDeg"] is double tips ? FormattableString.Invariant($"tips at {tips:0}°") : "nothing flat to stand on";
+        return $"{standing} · {ExitNote(card["exit"] as Dictionary<string, object?>)}";
     }
 
     // ==================================================================== the line alone

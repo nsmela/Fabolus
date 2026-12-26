@@ -16,37 +16,92 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// Every body in tests/files/3mf holds a mould with a 2 mm wall, base and top, which is the least the
 /// app allows and thinner than its own default. The land round the cavity is that wall, so a split
 /// judged on those moulds is judged on the thinnest land there can be. Setting
-/// <c>FABOLUS_SCORECARD_WALL="&lt;wall&gt;,&lt;base&gt;"</c> (millimetres; the base is used for the top
-/// as well) builds each body's mould again at that wall before anything is measured. Only the three
-/// offsets of the fixture's own mould definition change: its shape, its air channels and its trough
-/// are the ones it was saved with, and the body is the one the fixture holds. No fixture is touched.
+/// <c>FABOLUS_SCORECARD_WALL</c> builds each body's mould again at another wall before anything is
+/// measured. It takes two forms:
 /// </para>
 ///
+/// <list type="bullet">
+/// <item><c>"5%"</c>: the wall, the base and the top are each that share of the longest side of the
+/// box round the body the mould is built round (the body as smoothed and turned, not the mesh it was
+/// imported as), and never less than 2.5 mm. A wall is thin or thick for the size of the mould it is
+/// on, so this is the form that means the same on a small body as on a large one.</item>
+/// <item><c>"5%+8"</c>: that share and so many millimetres more. One share of the longest side does
+/// not suit a small body and a large one alike: what looks thick enough on each is nearer a fixed
+/// thickness plus a share.</item>
+/// <item><c>"&lt;wall&gt;,&lt;base&gt;"</c>: millimetres; the base is used for the top as well.</item>
+/// </list>
+///
 /// <para>
-/// Unset, the saved mould is used as it always was. Either way the wall the mould was built with is
-/// written into the body's file, the head of <c>scorecard.md</c> and the title of every sheet, so two
-/// runs cannot be mistaken for each other.
+/// Only the three offsets of the fixture's own mould definition change: its shape, its air channels
+/// and its trough are the ones it was saved with, and the body is the one the fixture holds. No
+/// fixture is touched. Unset (or <c>saved</c>), the saved mould is used as it always was. Either way
+/// the wall the mould was built with, in millimetres and as a share of the body's and of the mould's
+/// longest side, is written into the body's file, the head of <c>scorecard.md</c> and the title of
+/// every sheet, so two runs cannot be mistaken for each other.
 /// </para>
 /// </summary>
 public partial class PartingScorecard
 {
     private const string WallVariable = "FABOLUS_SCORECARD_WALL";
 
-    /// <summary>The wall and base asked for, or null to use the moulds as saved. Anything unreadable is an error, not a default.</summary>
-    private static (double Wall, double Base)? ChosenWall()
+    /// <summary>A wall asked for as a share of the body is never thinner than this, which is the app's own default wall.</summary>
+    private const double LeastWallOfAShareMm = 2.5;
+
+    /// <summary>A wall asked for: a share of the body's longest side with or without millimetres added, or millimetres alone.</summary>
+    private sealed record WallAsk(string Text, double? Percent, double PlusMm, double WallMm, double BaseMm);
+
+    /// <summary>A mould to work on, and everything a report has to say about how it was come by.</summary>
+    private sealed record BuiltMould(
+        MouldMesh Mould, MeshRecord Record, MouldDefinition Definition, bool Rebuilt,
+        double WallMm, double? Percent, double PlusMm, bool Raised, double BodyLongestMm, Vector3 Size,
+        Dictionary<string, object?> About, string Label);
+
+    /// <summary>Reads a wall: <c>5%</c>, <c>5%+8</c>, <c>5,5</c>, or nothing (or <c>saved</c>) for the mould as saved. Anything else is an error, not a default.</summary>
+    private static WallAsk? ParseWall(string? text)
     {
-        string? text = Environment.GetEnvironmentVariable(WallVariable);
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (string.IsNullOrWhiteSpace(text) || text.Trim().Equals("saved", StringComparison.OrdinalIgnoreCase)) return null;
 
-        var parts = text.Split(',', StringSplitOptions.TrimEntries);
-        if (parts.Length == 2
-            && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double wall)
-            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double @base)
-            && wall > 0.0 && @base > 0.0)
-            return (wall, @base);
+        text = text.Trim();
+        int sign = text.IndexOf('%');
+        if (sign >= 0)
+        {
+            // A share, and after it nothing or "+<millimetres>".
+            string rest = text[(sign + 1)..].Trim();
+            double plus = 0.0;
+            bool restReads = rest.Length == 0
+                || (rest.StartsWith('+') && double.TryParse(rest[1..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out plus) && plus >= 0.0);
+            if (restReads
+                && double.TryParse(text[..sign].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent)
+                && percent >= 0.0 && percent <= 100.0 && (percent > 0.0 || plus > 0.0))
+                return new WallAsk(text, percent, plus, double.NaN, double.NaN);
+        }
+        else
+        {
+            var parts = text.Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length == 2
+                && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double wall)
+                && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double @base)
+                && wall > 0.0 && @base > 0.0)
+                return new WallAsk(text, null, 0.0, wall, @base);
+        }
 
-        throw new ArgumentException($"{WallVariable} must be \"<wall>,<base>\" in millimetres, for example 5,5; it is \"{text}\".");
+        throw new ArgumentException(
+            $"{WallVariable} must be a share of the body's longest side such as \"5%\", a share and millimetres such as \"5%+8\", or \"<wall>,<base>\" in millimetres such as \"5,5\"; it is \"{text}\".");
     }
+
+    private static (Vector3 Min, Vector3 Max) BoundsOf(IMesh mesh)
+    {
+        Vector3 min = mesh.Vertices[0], max = mesh.Vertices[0];
+        foreach (var p in mesh.Vertices)
+        {
+            min = min.ComponentMin(p);
+            max = max.ComponentMax(p);
+        }
+
+        return (min, max);
+    }
+
+    private static double Longest(Vector3 size) => Math.Max(size.X, Math.Max(size.Y, size.Z));
 
     /// <summary>
     /// The mould to score: the saved one, or the same mould built again at the chosen wall. What was
@@ -56,9 +111,28 @@ public partial class PartingScorecard
     /// </summary>
     private (MouldMesh Mould, MeshRecord Record) AtChosenWall(MouldMesh saved, MeshRecord record, Dictionary<string, object?> card)
     {
+        var built = MouldAt(saved, record, ParseWall(Environment.GetEnvironmentVariable(WallVariable)));
+        card["mould"] = built.About;
+        ContactSheet.Label = built.Label;
+        _shell = ShellOf(built.Definition, built.Mould);
+        return (built.Mould, built.Record);
+    }
+
+    /// <summary>
+    /// The fixture's mould at a wall: as saved when nothing is asked, otherwise built again from the
+    /// fixture's own history with only the mould's offsets changed. Changes nothing but what it returns.
+    /// </summary>
+    private BuiltMould MouldAt(MouldMesh saved, MeshRecord record, WallAsk? ask)
+    {
         var definition = record.MouldDefinition()
             ?? throw new InvalidOperationException("the fixture has no mould definition in its history");
-        var chosen = ChosenWall();
+
+        var body = saved.RecoverBody(_engine);
+        if (body.IsFailure) throw new InvalidOperationException($"the body the mould was built round cannot be recovered: {body.Error.Description}");
+
+        var (bodyMin, bodyMax) = BoundsOf(body.Value);
+        var bodySize = bodyMax - bodyMin;
+        double bodyLongest = Longest(bodySize);
 
         var about = new Dictionary<string, object?>
         {
@@ -67,23 +141,51 @@ public partial class PartingScorecard
             ["airChannels"] = definition.AirChannels.Count,
             ["troughHeightMm"] = definition.TroughHeight,
             ["saved"] = Offsets(definition),
-            ["rebuilt"] = chosen is not null,
+            ["asked"] = ask?.Text ?? "saved",
+            ["rebuilt"] = ask is not null,
             ["built"] = Offsets(definition),
+            ["bodySizeMm"] = new[] { R1(bodySize.X), R1(bodySize.Y), R1(bodySize.Z) },
+            ["bodyLongestSideMm"] = R1(bodyLongest),
         };
-        card["mould"] = about;
 
-        if (chosen is not { } wall)
+        void Sizes(MouldDefinition of, IMesh mould)
         {
-            ContactSheet.Label = Label(definition, rebuilt: false);
-            _shell = ShellOf(definition, saved);
-            return (saved, record);
+            var (min, max) = BoundsOf(mould);
+            var size = max - min;
+            double wallMm = Offsets(of)["wallMm"] is double w ? w : double.NaN;
+            about["mouldSizeMm"] = new[] { R1(size.X), R1(size.Y), R1(size.Z) };
+            about["mouldLongestSideMm"] = R1(Longest(size));
+            about["wallPctOfBodyLongestSide"] = R(100.0 * wallMm / bodyLongest);
+            about["wallPctOfMouldLongestSide"] = R(100.0 * wallMm / Longest(size));
+        }
+
+        if (ask is null)
+        {
+            Sizes(definition, saved.Mesh);
+            var (min, max) = BoundsOf(saved.Mesh);
+            double savedWall = Offsets(definition)["wallMm"] is double w ? w : double.NaN;
+            return new BuiltMould(saved, record, definition, false, savedWall, null, 0.0, false, bodyLongest, max - min, about, Label(definition, null, bodyLongest, rebuilt: false));
+        }
+
+        double wall = ask.WallMm, @base = ask.BaseMm;
+        bool raised = false;
+        if (ask.Percent is { } percent)
+        {
+            double share = (bodyLongest * percent / 100.0) + ask.PlusMm;
+            raised = share < LeastWallOfAShareMm;
+
+            // To a hundredth of a millimetre, so the wall a label gives is the wall that was built.
+            wall = @base = Math.Round(Math.Max(LeastWallOfAShareMm, share), 2);
+            about["percentAsked"] = percent;
+            about["plusMmAsked"] = ask.PlusMm;
+            about["raisedToTheLeastWall"] = raised;
         }
 
         MouldDefinition resized = definition switch
         {
-            ConcaveMouldDefinition concave => concave with { OffsetXY = wall.Wall, OffsetBottom = wall.Base, OffsetTop = wall.Base },
-            ConvexMouldDefinition convex => convex with { OffsetXY = wall.Wall, OffsetBottom = wall.Base, OffsetTop = wall.Base },
-            ContouredMouldDefinition contoured => contoured with { OffsetXY = wall.Wall },
+            ConcaveMouldDefinition concave => concave with { OffsetXY = wall, OffsetBottom = @base, OffsetTop = @base },
+            ConvexMouldDefinition convex => convex with { OffsetXY = wall, OffsetBottom = @base, OffsetTop = @base },
+            ContouredMouldDefinition contoured => contoured with { OffsetXY = wall },
             _ => throw new NotSupportedException($"no offsets known for a {definition.GetType().Name}"),
         };
 
@@ -96,7 +198,7 @@ public partial class PartingScorecard
         var clock = Stopwatch.StartNew();
         var built = CommandReplay.Apply(_engine, record.BaseMesh, history);
         if (built.IsFailure)
-            throw new InvalidOperationException($"building the mould at wall {wall.Wall}, base {wall.Base} failed: {built.Error.Description}");
+            throw new InvalidOperationException($"building the mould at wall {wall:0.##}, base {@base:0.##} failed: {built.Error.Description}");
 
         var rebuiltRecord = record with { Commands = history };
         var mould = MouldMesh.Create(built.Value, rebuiltRecord);
@@ -106,9 +208,11 @@ public partial class PartingScorecard
         about["built"] = Offsets(resized);
         about["rebuildMs"] = clock.ElapsedMilliseconds;
         about["againstSaved"] = AgainstSaved(saved.Mesh, built.Value);
-        ContactSheet.Label = Label(resized, rebuilt: true);
-        _shell = ShellOf(resized, mould.Value);
-        return (mould.Value, rebuiltRecord);
+        Sizes(resized, built.Value);
+        var (builtMin, builtMax) = BoundsOf(built.Value);
+        return new BuiltMould(
+            mould.Value, rebuiltRecord, resized, true, wall, ask.Percent, ask.PlusMm, raised, bodyLongest, builtMax - builtMin, about,
+            Label(resized, ask, bodyLongest, rebuilt: true));
     }
 
     /// <summary>
@@ -133,13 +237,28 @@ public partial class PartingScorecard
         _ => new() { ["wallMm"] = null, ["baseMm"] = null, ["topMm"] = null },
     };
 
-    /// <summary>What goes into every sheet's title: the wall this run's mould has, and whether it is the saved mould.</summary>
-    private static string Label(MouldDefinition definition, bool rebuilt)
+    /// <summary>
+    /// What goes into every sheet's title: the wall this run's mould has, in millimetres and as a share
+    /// of the body's longest side (the share asked for, or the one the millimetres come to), and
+    /// whether it is the saved mould.
+    /// </summary>
+    private static string Label(MouldDefinition definition, WallAsk? ask, double bodyLongestMm, bool rebuilt)
     {
         var offsets = Offsets(definition);
         string Mm(string key) => offsets[key] is double value ? value.ToString("0.##", CultureInfo.InvariantCulture) : "-";
+        string how = rebuilt ? "rebuilt" : "as saved";
+
+        if (ask?.Percent is { } percent)
+        {
+            string plus = ask.PlusMm > 0.0 ? string.Create(CultureInfo.InvariantCulture, $" + {ask.PlusMm:0.##} mm") : "";
+            return string.Create(CultureInfo.InvariantCulture, $"wall {percent:0.##}% of the body{plus} = {Mm("wallMm")} mm, {how}");
+        }
+
         string walls = Mm("baseMm") == Mm("topMm") ? $"wall {Mm("wallMm")}, base {Mm("baseMm")}" : $"wall {Mm("wallMm")}, base {Mm("baseMm")}, top {Mm("topMm")}";
-        return $"{walls} mm, {(rebuilt ? "rebuilt" : "as saved")}";
+        string share = offsets["wallMm"] is double wall && bodyLongestMm > 0.0
+            ? string.Create(CultureInfo.InvariantCulture, $" = {100.0 * wall / bodyLongestMm:0.#}% of the body")
+            : "";
+        return $"{walls} mm{share}, {how}";
     }
 
     /// <summary>
@@ -149,18 +268,6 @@ public partial class PartingScorecard
     private Dictionary<string, object?> AgainstSaved(IMesh saved, IMesh rebuilt)
     {
         static double[] Corner(Vector3 p) => [R(p.X), R(p.Y), R(p.Z)];
-
-        static (Vector3 Min, Vector3 Max) Bounds(IMesh mesh)
-        {
-            Vector3 min = mesh.Vertices[0], max = mesh.Vertices[0];
-            foreach (var p in mesh.Vertices)
-            {
-                min = min.ComponentMin(p);
-                max = max.ComponentMax(p);
-            }
-
-            return (min, max);
-        }
 
         (double Mean, double P99, double Max) Off(IMesh from, IMesh onto)
         {
@@ -173,8 +280,8 @@ public partial class PartingScorecard
             return (distances.Average(), distances[(int)(0.99 * (distances.Length - 1))], distances[^1]);
         }
 
-        var (savedMin, savedMax) = Bounds(saved);
-        var (rebuiltMin, rebuiltMax) = Bounds(rebuilt);
+        var (savedMin, savedMax) = BoundsOf(saved);
+        var (rebuiltMin, rebuiltMax) = BoundsOf(rebuilt);
         double savedVolume = PartingPieces.Volume(saved), rebuiltVolume = PartingPieces.Volume(rebuilt);
         var onto = Off(rebuilt, saved);
         var back = Off(saved, rebuilt);

@@ -1,0 +1,752 @@
+{
+  "body": "nose",
+  "axis": [
+    -0.0635,
+    0.997,
+    -0.0453
+  ],
+  "rungs": [
+    {
+      "step": "saved",
+      "label": "as saved: 2.0 mm wall = 3.8% of the body",
+      "mould": {
+        "shape": "Mould (Concave)",
+        "history": [
+          "SmoothSettings",
+          "RotateCommand",
+          "ConcaveMouldDefinition"
+        ],
+        "airChannels": 2,
+        "troughHeightMm": 0,
+        "saved": {
+          "wallMm": 2,
+          "baseMm": 2,
+          "topMm": 2
+        },
+        "asked": "saved",
+        "rebuilt": false,
+        "built": {
+          "wallMm": 2,
+          "baseMm": 2,
+          "topMm": 2
+        },
+        "bodySizeMm": [
+          41.5,
+          34,
+          52.4
+        ],
+        "bodyLongestSideMm": 52.4,
+        "mouldSizeMm": [
+          45,
+          36.7,
+          56.2
+        ],
+        "mouldLongestSideMm": 56.2,
+        "wallPctOfBodyLongestSide": 3.8142,
+        "wallPctOfMouldLongestSide": 3.5566
+      },
+      "pieces": 2,
+      "pieceVolumesMm3": [
+        22421.9,
+        29471.8
+      ],
+      "standUp": [
+        {
+          "volumeMm3": 22421.9,
+          "centreOfMass": [
+            0.7,
+            8.2,
+            -1.3
+          ],
+          "sizeMm": [
+            45,
+            29.3,
+            56.2
+          ],
+          "longestSideMm": 56.2,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 245.4,
+              "flat": true,
+              "heightMm": 56.2,
+              "centreOfMassHeightMm": 26.9,
+              "footprintNarrowestMm": 10.4,
+              "centreOfMassInsideByMm": 1.2,
+              "tippingDeg": 2.6,
+              "tipsOverAt": [
+                0.1,
+                7,
+                -28.2
+              ],
+              "slenderness": 5.4312
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 127.8,
+              "flat": true,
+              "heightMm": 56.2,
+              "centreOfMassHeightMm": 29.3,
+              "footprintNarrowestMm": 7.6,
+              "centreOfMassInsideByMm": -1.4,
+              "tippingDeg": 0,
+              "tipsOverAt": [
+                -0.2,
+                9.6,
+                28
+              ],
+              "slenderness": 7.4258
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "base",
+          "tippingDeg": 2.6,
+          "slenderness": 5.4312,
+          "footprintNarrowestMm": 10.4,
+          "heightMm": 56.2
+        },
+        {
+          "volumeMm3": 29471.8,
+          "centreOfMass": [
+            -1.3,
+            -4.6,
+            0.4
+          ],
+          "sizeMm": [
+            45,
+            33.1,
+            56.2
+          ],
+          "longestSideMm": 56.2,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 923.5,
+              "flat": true,
+              "heightMm": 56.2,
+              "centreOfMassHeightMm": 28.6,
+              "footprintNarrowestMm": 27.9,
+              "centreOfMassInsideByMm": 13.2,
+              "tippingDeg": 24.9,
+              "tipsOverAt": [
+                7.1,
+                -14.8,
+                -28.2
+              ],
+              "slenderness": 2.0167
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 992.3,
+              "flat": true,
+              "heightMm": 56.2,
+              "centreOfMassHeightMm": 27.7,
+              "footprintNarrowestMm": 29.8,
+              "centreOfMassInsideByMm": 13.2,
+              "tippingDeg": 25.6,
+              "tipsOverAt": [
+                7.1,
+                -14.8,
+                28
+              ],
+              "slenderness": 1.884
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "top",
+          "tippingDeg": 25.6,
+          "slenderness": 1.884,
+          "footprintNarrowestMm": 29.8,
+          "heightMm": 56.2
+        }
+      ],
+      "problem": null,
+      "ms": 297
+    },
+    {
+      "step": "3%",
+      "label": "3% of the body is 1.6 mm: raised to the least, 2.5 mm wall",
+      "mould": {
+        "shape": "Mould (Concave)",
+        "history": [
+          "SmoothSettings",
+          "RotateCommand",
+          "ConcaveMouldDefinition"
+        ],
+        "airChannels": 2,
+        "troughHeightMm": 0,
+        "saved": {
+          "wallMm": 2,
+          "baseMm": 2,
+          "topMm": 2
+        },
+        "asked": "3%",
+        "rebuilt": true,
+        "built": {
+          "wallMm": 2.5,
+          "baseMm": 2.5,
+          "topMm": 2.5
+        },
+        "bodySizeMm": [
+          41.5,
+          34,
+          52.4
+        ],
+        "bodyLongestSideMm": 52.4,
+        "percentAsked": 3,
+        "raisedToTheLeastWall": true,
+        "rebuildMs": 51,
+        "againstSaved": {
+          "savedVolumeMm3": 51963.5,
+          "rebuiltVolumeMm3": 58230.4,
+          "volumeDifferenceMm3": 6266.9,
+          "volumeDifferencePct": 12.0602,
+          "savedBoundsMin": [
+            -22.4818,
+            -18.777,
+            -28.226
+          ],
+          "savedBoundsMax": [
+            22.5652,
+            17.9586,
+            28.0077
+          ],
+          "rebuiltBoundsMin": [
+            -23.039,
+            -19.3822,
+            -28.8057
+          ],
+          "rebuiltBoundsMax": [
+            23.125,
+            18.8868,
+            28.6302
+          ],
+          "boundsWorstDifferenceMm": 0.9282,
+          "savedTriangles": 4624,
+          "rebuiltTriangles": 4758,
+          "rebuiltOffSavedMeanMm": 0.2332,
+          "rebuiltOffSavedP99Mm": 1.4333,
+          "rebuiltOffSavedMaxMm": 1.873,
+          "savedOffRebuiltMeanMm": 0.152,
+          "savedOffRebuiltP99Mm": 0.7633,
+          "savedOffRebuiltMaxMm": 1.7506
+        },
+        "mouldSizeMm": [
+          46.2,
+          38.3,
+          57.4
+        ],
+        "mouldLongestSideMm": 57.4,
+        "wallPctOfBodyLongestSide": 4.7677,
+        "wallPctOfMouldLongestSide": 4.3527
+      },
+      "pieces": 2,
+      "pieceVolumesMm3": [
+        25370.8,
+        32779.4
+      ],
+      "standUp": [
+        {
+          "volumeMm3": 25370.8,
+          "centreOfMass": [
+            0.6,
+            8.8,
+            -1.3
+          ],
+          "sizeMm": [
+            46.2,
+            30.5,
+            57.4
+          ],
+          "longestSideMm": 57.4,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 292.2,
+              "flat": true,
+              "heightMm": 57.4,
+              "centreOfMassHeightMm": 27.5,
+              "footprintNarrowestMm": 10.9,
+              "centreOfMassInsideByMm": 1.5,
+              "tippingDeg": 3.2,
+              "tipsOverAt": [
+                0,
+                7.3,
+                -28.8
+              ],
+              "slenderness": 5.2471
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 167,
+              "flat": true,
+              "heightMm": 57.4,
+              "centreOfMassHeightMm": 29.9,
+              "footprintNarrowestMm": 8.1,
+              "centreOfMassInsideByMm": -1.1,
+              "tippingDeg": 0,
+              "tipsOverAt": [
+                -0.1,
+                9.9,
+                28.6
+              ],
+              "slenderness": 7.0713
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "base",
+          "tippingDeg": 3.2,
+          "slenderness": 5.2471,
+          "footprintNarrowestMm": 10.9,
+          "heightMm": 57.4
+        },
+        {
+          "volumeMm3": 32779.4,
+          "centreOfMass": [
+            -1.2,
+            -4.7,
+            0.4
+          ],
+          "sizeMm": [
+            46.2,
+            33.7,
+            57.4
+          ],
+          "longestSideMm": 57.4,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 962.8,
+              "flat": true,
+              "heightMm": 57.4,
+              "centreOfMassHeightMm": 29.2,
+              "footprintNarrowestMm": 28.5,
+              "centreOfMassInsideByMm": 13.4,
+              "tippingDeg": 24.6,
+              "tipsOverAt": [
+                7.5,
+                -14.8,
+                -28.8
+              ],
+              "slenderness": 2.018
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 1035.7,
+              "flat": true,
+              "heightMm": 57.4,
+              "centreOfMassHeightMm": 28.2,
+              "footprintNarrowestMm": 30.6,
+              "centreOfMassInsideByMm": 13.4,
+              "tippingDeg": 25.3,
+              "tipsOverAt": [
+                7.5,
+                -14.8,
+                28.6
+              ],
+              "slenderness": 1.8789
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "top",
+          "tippingDeg": 25.3,
+          "slenderness": 1.8789,
+          "footprintNarrowestMm": 30.6,
+          "heightMm": 57.4
+        }
+      ],
+      "problem": null,
+      "ms": 500
+    },
+    {
+      "step": "5%",
+      "label": "5% of the body = 2.6 mm wall",
+      "mould": {
+        "shape": "Mould (Concave)",
+        "history": [
+          "SmoothSettings",
+          "RotateCommand",
+          "ConcaveMouldDefinition"
+        ],
+        "airChannels": 2,
+        "troughHeightMm": 0,
+        "saved": {
+          "wallMm": 2,
+          "baseMm": 2,
+          "topMm": 2
+        },
+        "asked": "5%",
+        "rebuilt": true,
+        "built": {
+          "wallMm": 2.6217940879503434,
+          "baseMm": 2.6217940879503434,
+          "topMm": 2.6217940879503434
+        },
+        "bodySizeMm": [
+          41.5,
+          34,
+          52.4
+        ],
+        "bodyLongestSideMm": 52.4,
+        "percentAsked": 5,
+        "raisedToTheLeastWall": false,
+        "rebuildMs": 43,
+        "againstSaved": {
+          "savedVolumeMm3": 51963.5,
+          "rebuiltVolumeMm3": 59470.6,
+          "volumeDifferenceMm3": 7507.2,
+          "volumeDifferencePct": 14.447,
+          "savedBoundsMin": [
+            -22.4818,
+            -18.777,
+            -28.226
+          ],
+          "savedBoundsMax": [
+            22.5652,
+            17.9586,
+            28.0077
+          ],
+          "rebuiltBoundsMin": [
+            -23.1608,
+            -19.5038,
+            -28.9275
+          ],
+          "rebuiltBoundsMax": [
+            23.2467,
+            19.0085,
+            28.7519
+          ],
+          "boundsWorstDifferenceMm": 1.0499,
+          "savedTriangles": 4624,
+          "rebuiltTriangles": 4790,
+          "rebuiltOffSavedMeanMm": 0.2598,
+          "rebuiltOffSavedP99Mm": 1.5876,
+          "rebuiltOffSavedMaxMm": 2.0296,
+          "savedOffRebuiltMeanMm": 0.1683,
+          "savedOffRebuiltP99Mm": 0.8851,
+          "savedOffRebuiltMaxMm": 1.8722
+        },
+        "mouldSizeMm": [
+          46.4,
+          38.5,
+          57.7
+        ],
+        "mouldLongestSideMm": 57.7,
+        "wallPctOfBodyLongestSide": 5,
+        "wallPctOfMouldLongestSide": 4.5455
+      },
+      "pieces": 2,
+      "pieceVolumesMm3": [
+        25846.1,
+        33541.8
+      ],
+      "standUp": [
+        {
+          "volumeMm3": 25846.1,
+          "centreOfMass": [
+            0.6,
+            8.9,
+            -1.3
+          ],
+          "sizeMm": [
+            46.4,
+            30.6,
+            57.7
+          ],
+          "longestSideMm": 57.7,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 299.4,
+              "flat": true,
+              "heightMm": 57.7,
+              "centreOfMassHeightMm": 27.6,
+              "footprintNarrowestMm": 11.1,
+              "centreOfMassInsideByMm": 1.6,
+              "tippingDeg": 3.4,
+              "tipsOverAt": [
+                0,
+                7.2,
+                -28.9
+              ],
+              "slenderness": 5.207
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 172.8,
+              "flat": true,
+              "heightMm": 57.7,
+              "centreOfMassHeightMm": 30,
+              "footprintNarrowestMm": 8.2,
+              "centreOfMassInsideByMm": -1,
+              "tippingDeg": 0,
+              "tipsOverAt": [
+                -0.1,
+                9.9,
+                28.8
+              ],
+              "slenderness": 6.9918
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "base",
+          "tippingDeg": 3.4,
+          "slenderness": 5.207,
+          "footprintNarrowestMm": 11.1,
+          "heightMm": 57.7
+        },
+        {
+          "volumeMm3": 33541.8,
+          "centreOfMass": [
+            -1.2,
+            -4.8,
+            0.4
+          ],
+          "sizeMm": [
+            46.4,
+            33.8,
+            57.7
+          ],
+          "longestSideMm": 57.7,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 971.9,
+              "flat": true,
+              "heightMm": 57.7,
+              "centreOfMassHeightMm": 29.3,
+              "footprintNarrowestMm": 28.6,
+              "centreOfMassInsideByMm": 13.4,
+              "tippingDeg": 24.6,
+              "tipsOverAt": [
+                7.6,
+                -14.9,
+                -28.9
+              ],
+              "slenderness": 2.0189
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 1045.7,
+              "flat": true,
+              "heightMm": 57.7,
+              "centreOfMassHeightMm": 28.3,
+              "footprintNarrowestMm": 30.7,
+              "centreOfMassInsideByMm": 13.4,
+              "tippingDeg": 25.4,
+              "tipsOverAt": [
+                7.6,
+                -14.9,
+                28.8
+              ],
+              "slenderness": 1.8796
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "top",
+          "tippingDeg": 25.4,
+          "slenderness": 1.8796,
+          "footprintNarrowestMm": 30.7,
+          "heightMm": 57.7
+        }
+      ],
+      "problem": null,
+      "ms": 480
+    },
+    {
+      "step": "8%",
+      "label": "8% of the body = 4.2 mm wall",
+      "mould": {
+        "shape": "Mould (Concave)",
+        "history": [
+          "SmoothSettings",
+          "RotateCommand",
+          "ConcaveMouldDefinition"
+        ],
+        "airChannels": 2,
+        "troughHeightMm": 0,
+        "saved": {
+          "wallMm": 2,
+          "baseMm": 2,
+          "topMm": 2
+        },
+        "asked": "8%",
+        "rebuilt": true,
+        "built": {
+          "wallMm": 4.19487054072055,
+          "baseMm": 4.19487054072055,
+          "topMm": 4.19487054072055
+        },
+        "bodySizeMm": [
+          41.5,
+          34,
+          52.4
+        ],
+        "bodyLongestSideMm": 52.4,
+        "percentAsked": 8,
+        "raisedToTheLeastWall": false,
+        "rebuildMs": 26,
+        "againstSaved": {
+          "savedVolumeMm3": 51963.5,
+          "rebuiltVolumeMm3": 76725,
+          "volumeDifferenceMm3": 24761.5,
+          "volumeDifferencePct": 47.6517,
+          "savedBoundsMin": [
+            -22.4818,
+            -18.777,
+            -28.226
+          ],
+          "savedBoundsMax": [
+            22.5652,
+            17.9586,
+            28.0077
+          ],
+          "rebuiltBoundsMin": [
+            -24.7336,
+            -21.074,
+            -30.5006
+          ],
+          "rebuiltBoundsMax": [
+            24.8191,
+            20.5798,
+            30.325
+          ],
+          "boundsWorstDifferenceMm": 2.6211,
+          "savedTriangles": 4624,
+          "rebuiltTriangles": 5174,
+          "rebuiltOffSavedMeanMm": 0.6108,
+          "rebuiltOffSavedP99Mm": 3.6674,
+          "rebuiltOffSavedMaxMm": 4.1652,
+          "savedOffRebuiltMeanMm": 0.3697,
+          "savedOffRebuiltP99Mm": 2.4327,
+          "savedOffRebuiltMaxMm": 3.4421
+        },
+        "mouldSizeMm": [
+          49.6,
+          41.7,
+          60.8
+        ],
+        "mouldLongestSideMm": 60.8,
+        "wallPctOfBodyLongestSide": 8,
+        "wallPctOfMouldLongestSide": 6.8966
+      },
+      "pieces": 2,
+      "pieceVolumesMm3": [
+        32520.2,
+        44089.4
+      ],
+      "standUp": [
+        {
+          "volumeMm3": 32520.2,
+          "centreOfMass": [
+            0.5,
+            10,
+            -1.3
+          ],
+          "sizeMm": [
+            49.6,
+            32.2,
+            60.8
+          ],
+          "longestSideMm": 60.8,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 396.8,
+              "flat": true,
+              "heightMm": 60.8,
+              "centreOfMassHeightMm": 29.2,
+              "footprintNarrowestMm": 12.7,
+              "centreOfMassInsideByMm": 2.8,
+              "tippingDeg": 5.5,
+              "tipsOverAt": [
+                0,
+                7.2,
+                -30.5
+              ],
+              "slenderness": 4.7754
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 273.3,
+              "flat": true,
+              "heightMm": 60.8,
+              "centreOfMassHeightMm": 31.6,
+              "footprintNarrowestMm": 9.9,
+              "centreOfMassInsideByMm": 0.1,
+              "tippingDeg": 0.1,
+              "tipsOverAt": [
+                -0.1,
+                9.9,
+                30.3
+              ],
+              "slenderness": 6.1748
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "base",
+          "tippingDeg": 5.5,
+          "slenderness": 4.7754,
+          "footprintNarrowestMm": 12.7,
+          "heightMm": 60.8
+        },
+        {
+          "volumeMm3": 44089.4,
+          "centreOfMass": [
+            -1,
+            -5.4,
+            0.4
+          ],
+          "sizeMm": [
+            49.6,
+            35.4,
+            60.8
+          ],
+          "longestSideMm": 60.8,
+          "ends": [
+            {
+              "end": "base",
+              "contactAreaMm2": 1093,
+              "flat": true,
+              "heightMm": 60.8,
+              "centreOfMassHeightMm": 30.9,
+              "footprintNarrowestMm": 30,
+              "centreOfMassInsideByMm": 14.4,
+              "tippingDeg": 25,
+              "tipsOverAt": [
+                8.7,
+                -16.1,
+                -30.5
+              ],
+              "slenderness": 2.0286
+            },
+            {
+              "end": "top",
+              "contactAreaMm2": 1216.6,
+              "flat": true,
+              "heightMm": 60.8,
+              "centreOfMassHeightMm": 29.9,
+              "footprintNarrowestMm": 32.3,
+              "centreOfMassInsideByMm": 14.4,
+              "tippingDeg": 25.7,
+              "tipsOverAt": [
+                8.7,
+                -16.1,
+                30.3
+              ],
+              "slenderness": 1.8859
+            }
+          ],
+          "standsOnAFlatEnd": true,
+          "betterEnd": "top",
+          "tippingDeg": 25.7,
+          "slenderness": 1.8859,
+          "footprintNarrowestMm": 32.3,
+          "heightMm": 60.8
+        }
+      ],
+      "problem": null,
+      "ms": 695
+    }
+  ]
+}
