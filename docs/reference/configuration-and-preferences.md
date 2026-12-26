@@ -107,11 +107,14 @@ The two angles are kept at least 5° apart. Mesh opacity is a percentage, and `1
 | Storage Key | Type | Default | Range |
 | :--- | :--- | :--- | :--- |
 | `mould_shape` | enum | `Concave` | `Convex`, `Concave`, `Contoured` |
-| `mould_wall_thickness` | float | `2.5` | `0.5`–`15` |
-| `mould_base_height` | float | `5.0` | `2`–`20` |
+| `mould_size_walls_from_body` | bool | `true` | — |
+| `mould_wall_thickness` | float | `2.5` | `0.5`–`40` |
+| `mould_base_height` | float | `5.0` | `2`–`40` |
 | `mould_trough_height` | float | `0.0` | `0`–`20` |
 | `mould_trough_offset` | float | `2.5` | `0.5`–`15` |
 | `mould_trough_shape` | enum | `Footprint` | `Footprint`, `Channels` |
+
+With `mould_size_walls_from_body` on, a new mould starts with a wall and base of 15 mm plus 1.5% of the body's longest side, and `mould_wall_thickness` and `mould_base_height` are kept but not used. With it off, a new mould starts from those two. A preferences file written before the key existed has no such key and reads as on (see [Sacrificial Mould Design](../user-guide/07-sacrificial-mould-design.md#starting-wall-and-base)).
 
 ### `DecalPreferences` ([source](https://github.com/nsmela/Fabolus/blob/dev/src/Fabolus.Wpf/Features/Decal/DecalPreferences.cs))
 
