@@ -99,7 +99,7 @@ public sealed class PartingMeshFeature
         // both the interactive path and SplitCommand's replay come through, so routing it anywhere
         // else would let a saved split rebuild itself from a different line than the one approved.
         if (parameters.Source == PartingLineSource.ExtrusionBorder)
-            return GeneratePartingLineFromThickness(body, parameters.ThicknessOptions);
+            return GeneratePartingLineFromThickness(body, parameters.ThicknessOptions, fairing: parameters.Fairing);
 
         if (parameters.PullDirection == Vector3.Zero) return MeshErrors.InvalidPullDirection;
 
@@ -210,9 +210,15 @@ public sealed class PartingMeshFeature
     /// centring at all, deliberately - a caller that wants the raw trace wants
     /// <see cref="ThicknessParting.Trace"/>, which is public and is what this is built on.
     /// </param>
+    /// <param name="fairing">
+    /// How the finished trace is made fair - see <see cref="PartingLineFairing"/>. Null leaves the
+    /// line exactly as the stages above return it, which is what every recipe written before fairing
+    /// existed asks for.
+    /// </param>
     public Result<PartingLine> GeneratePartingLineFromThickness(
         BodyMesh body, ThicknessPartingOptions? options = null,
-        PartingLineCentringOptions? centring = null)
+        PartingLineCentringOptions? centring = null,
+        PartingLineFairingOptions? fairing = null)
     {
         if (body is null) return MeshErrors.NullSource;
 
@@ -267,13 +273,28 @@ public sealed class PartingMeshFeature
         // is a step any of them can inherit, and a repair gated on which source produced the line would
         // stop working the moment the source changed. It also only ever moves the line towards the
         // middle, which is why it does not run into the objection above.
-        return PartingLineTreatment.Apply(
+        var treated = PartingLineTreatment.Apply(
             placed, walls,
             PartingLineTreatmentOptions.Default with
             {
                 PolishPasses = Scale(PartingLineTreatmentOptions.Default.PolishPasses, relaxation),
             },
             held);
+
+        // Fairing comes last and takes the treated line as its measurement of where the middle of the
+        // wall runs. That is what the stages above are good at: over a few centimetres the line they
+        // return is centred to within a hundredth of the wall. What they cannot give is a line that is
+        // smooth between neighbouring samples, because each of them places a point by something local
+        // - a crease found on mesh edges, a walk steered by facet normals, a projection onto a face -
+        // and every one of those is uncertain by about as much as the wobble it leaves. Only the line's
+        // own length can say which is which, so that is where the question is put.
+        if (fairing is null) return treated;
+
+        // The body's skin with its sides told apart, which the projector the stages above share does
+        // not do: a line allowed to float off the facets floats outside them, never inside.
+        var skin = _engine.Spatial.IndexFor(body.Mesh);
+        return PartingLineFairing.Fair(
+            treated, walls, fairing, skin.IsSuccess ? new BodySkin(skin.Value) : held);
     }
 
     /// <summary>
@@ -374,7 +395,12 @@ public sealed class PartingMeshFeature
             if (graph is null) continue;
 
             taken[best] = true;
-            var sectioned = PartingLineEditor.Seed(line.Loops[best], band);
+
+            // An edited line is held to the body's surface when the recipe rebuilds it, and the editor
+            // keeps every point it is not asked to move. So a line traced a little off the facets -
+            // which fairing allows when it is asked to - is put on them before it is taken in; a
+            // point already on the body is left exactly where it is.
+            var sectioned = PartingLineEditor.Seed(OnBody(index.Value, line.Loops[best]), band);
             if (sectioned.Anchors.Count == 0) continue;
 
             rims.Add(new PartingRimEdit(sectioned, graph));
@@ -384,6 +410,26 @@ public sealed class PartingMeshFeature
             ? new Error("Geometry.NoEditableRim",
                 "No rim of this body could be put into an editable form.")
             : Result.Success(new PartingLineEdit(rims));
+    }
+
+    /// <summary>
+    /// The loop with every point further off the body than half of what an edited line is allowed
+    /// moved to the closest point of it. The loop itself when no point is.
+    /// </summary>
+    private static IReadOnlyList<Vector3> OnBody(
+        GeometryEngine.Core.Geometry.ISpatialIndex index, IReadOnlyList<Vector3> loop)
+    {
+        Vector3[]? moved = null;
+        for (int i = 0; i < loop.Count; i++)
+        {
+            var closest = index.ClosestPoint(loop[i]);
+            if (!closest.HasValue || closest.Value.Distance <= EditedLineToleranceMm * 0.5) continue;
+
+            moved ??= loop.ToArray();
+            moved[i] = closest.Value.Point;
+        }
+
+        return moved ?? loop;
     }
 
     /// <summary>How finely a loop is sampled for the faces it crosses, in mm - well under any edge.</summary>
@@ -1267,6 +1313,11 @@ public sealed class PartingMeshFeature
         MaxSlopeDeg = parameters.HeightFieldMaxSlopeDeg,
         HoldLine = parameters.HeightFieldHoldLine,
         LineToleranceMm = parameters.HeightFieldLineToleranceMm,
+        OnLine = parameters.HeightFieldOnLine,
+        LaunchDeg = parameters.HeightFieldLaunchDeg,
+        LaunchReachMm = parameters.HeightFieldLaunchReachMm,
+        WallMm = parameters.HeightFieldWallMm,
+        LeaveSquare = parameters.HeightFieldLeaveSquare,
     };
 
     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
@@ -1339,9 +1390,13 @@ public sealed class PartingMeshFeature
     /// </para>
     ///
     /// <para>
-    /// There is no speck correction either. Sinking the flange along the body's normals, which is
-    /// what <see cref="CutClear"/> does, would leave a surface that is no longer a height field, and
-    /// the whole of this route rests on its being one. A cut that leaves specks is refused.
+    /// Specks are cleared as the severed route clears them: where the cut leaves one, the surface is
+    /// moved there and the mould is cut again, as many times over (<see cref="CutClearHeightField"/>).
+    /// The difference is in how the surface is moved. A flange is sunk into the body along the body's
+    /// normals, which would leave this surface no longer a height field, and the whole of this route
+    /// rests on its being one; here the facets over a speck move along the axis to the far side of it.
+    /// A cut that still leaves specks after that is refused, and how many were cleared is in the
+    /// report.
     /// </para>
     /// </summary>
     /// <param name="parameters">Resolved - see <see cref="ResolveAxis"/>.</param>
@@ -1353,27 +1408,207 @@ public sealed class PartingMeshFeature
 
         var verifier = new PartingSplitVerifier(_engine, _parting);
 
-        var kerf = HeightFieldParting.Slab(_engine, surface, parameters.Axis, parameters.Depth);
-        if (kerf.IsFailure) return kerf.Error;
+        var cleared = CutClearHeightField(mould, surface, parameters, verifier.CheckCutter);
+        if (cleared.IsFailure) return cleared.Error;
+        var (components, kerf, cut, specksCleared) = cleared.Value;
 
-        var clean = verifier.CheckCutter(kerf.Value);
-        if (clean.IsFailure) return clean.Error;
-
-        var halves = HeightFieldHalves(mould, surface, parameters, verifier.CheckCutter);
-        if (halves.IsFailure) return halves.Error;
-
-        var lower = _engine.Evaluators.SeparateComponents(halves.Value.Lower);
-        if (lower.IsFailure) return lower.Error;
-        var upper = _engine.Evaluators.SeparateComponents(halves.Value.Upper);
-        if (upper.IsFailure) return upper.Error;
-
-        IReadOnlyList<IMesh> components = [.. lower.Value, .. upper.Value];
-        var report = verifier.CheckPieces(mould, body, surface, kerf.Value, components, parameters.Axis.Normalize());
+        var report = verifier.CheckPieces(mould, body, cut, kerf, components, parameters.Axis.Normalize());
         if (report.IsFailure) return report.Error;
 
         // Exactly two by now, biggest first, as the severed route names them.
         var pieces = PartingPieces.Substantial(components);
-        return new VerifiedParting(pieces[0], pieces[1], report.Value);
+        return new VerifiedParting(pieces[0], pieces[1], report.Value with { SpecksCleared = specksCleared });
+    }
+
+    /// <summary>
+    /// Cuts the mould with a height-field surface's two tools, and where that leaves specks, moves the
+    /// surface past them and cuts again - <see cref="CutClear"/> for a surface that has to stay a
+    /// height field, with the same number of passes and the same clearance.
+    ///
+    /// <para>
+    /// A speck is mould shut in between the cut and the body. The bodies this is run on have, here and
+    /// there along the line, a fin a few tenths of a millimetre thick standing off the skin with a
+    /// groove or a pocket behind it - smaller than a cell of the grid, and smaller than anything the
+    /// line follows. The surface leaves the line through the groove, and what mould is in the groove on
+    /// the far side of the cut has the body all round it: it belongs to neither half. Moved to the
+    /// other side of that mould, the surface leaves it joined to the half it can be pulled out with.
+    /// </para>
+    ///
+    /// <para>
+    /// Nothing is thrown away. A cut that still leaves specks after the last pass is refused as
+    /// before, and how many were cleared is in the report.
+    /// </para>
+    /// </summary>
+    /// <param name="admit">Asked of the kerf and of both tools on every pass, the ones built from a moved surface as much as the first.</param>
+    /// <returns>Everything the cut left, the kerf and the surface that made it, and how many specks moving the surface cleared.</returns>
+    internal Result<(IReadOnlyList<IMesh> Components, IMesh Kerf, IMesh Surface, int SpecksCleared)> CutClearHeightField(
+        MouldMesh mould, IMesh surface, PartingMeshParameters parameters, Func<IMesh, Result>? admit = null)
+    {
+        var axis = parameters.Axis.Normalize();
+        int first = -1;
+        for (int pass = 0; ; pass++)
+        {
+            var kerf = HeightFieldParting.Slab(_engine, surface, axis, parameters.Depth);
+            if (kerf.IsFailure) return kerf.Error;
+
+            if (admit is not null)
+            {
+                var admitted = admit(kerf.Value);
+                if (admitted.IsFailure) return admitted.Error;
+            }
+
+            var halves = HeightFieldHalves(mould, surface, parameters, admit);
+            if (halves.IsFailure) return halves.Error;
+
+            var lower = _engine.Evaluators.SeparateComponents(halves.Value.Lower);
+            if (lower.IsFailure) return lower.Error;
+            var upper = _engine.Evaluators.SeparateComponents(halves.Value.Upper);
+            if (upper.IsFailure) return upper.Error;
+
+            IReadOnlyList<IMesh> components = [.. lower.Value, .. upper.Value];
+            var under = lower.Value.Where(PartingPieces.IsSpeck).ToList();
+            var over = upper.Value.Where(PartingPieces.IsSpeck).ToList();
+            int specks = under.Count + over.Count;
+            if (first < 0) first = specks;
+
+            // As in CutClear: a cut that did not sever is not one that moving the surface can fix.
+            if (specks == 0 || pass == SpeckPasses || PartingPieces.Substantial(components).Count < 2)
+                return (components, kerf.Value, surface, Math.Max(0, first - specks));
+
+            var moved = MoveHeightFieldPast(surface, under, over, axis, parameters.Depth);
+            if (moved.IsFailure) return moved.Error;
+            if (moved.Value.Moved == 0) return (components, kerf.Value, surface, Math.Max(0, first - specks));
+            surface = moved.Value.Surface;
+        }
+    }
+
+    /// <summary>
+    /// The height-field surface with every facet that passes over a speck moved along the axis to the
+    /// far side of it: down, past a speck the cut left in the lower half, and up past one it left in
+    /// the upper. Each facet over a speck moves as it is, by as much as the speck is thick under the
+    /// surface and the cut's depth and a margin more, so the surface clears the speck by what
+    /// <see cref="SinkFlangeAround"/> sinks a flange into the body by. A speck thicker than
+    /// <see cref="SpeckThickestMm"/> is no crumb and is left alone, to be refused.
+    ///
+    /// <para>
+    /// The points move along the axis and nowhere else, so the surface still has one height over every
+    /// point - sinking it along the body's normals, which is what is done to a flange, would not leave
+    /// it so. Where a moved point was on the parting line the body is parted that much off the line
+    /// there, for the width of the speck.
+    /// </para>
+    /// </summary>
+    /// <param name="under">The specks the cut left in the lower half.</param>
+    /// <param name="over">The specks it left in the upper half.</param>
+    internal Result<(IMesh Surface, int Moved)> MoveHeightFieldPast(
+        IMesh surface, IReadOnlyList<IMesh> under, IReadOnlyList<IMesh> over, Vector3 axis, double depth)
+    {
+        axis = axis.Normalize();
+        var (u, v) = HeightFieldParting.Frame(axis);
+        double clear = depth + SinkMarginMm;
+        const double pad = 0.05;
+
+        var points = surface.Vertices;
+        var faces = surface.Triangles;
+        int count = points.Length;
+        var pu = new double[count];
+        var pv = new double[count];
+        var ph = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            pu[i] = points[i].Dot(u); pv[i] = points[i].Dot(v); ph[i] = points[i].Dot(axis);
+        }
+
+        var shift = new double[count];
+        foreach (var (specks, way) in new[] { (under, -1.0), (over, 1.0) })
+            foreach (var speck in specks)
+            {
+                if (speck.Vertices.Length == 0) continue;
+
+                double u0 = double.PositiveInfinity, u1 = double.NegativeInfinity, v0 = double.PositiveInfinity, v1 = double.NegativeInfinity;
+                foreach (var q in speck.Vertices)
+                {
+                    double qu = q.Dot(u), qv = q.Dot(v);
+                    u0 = Math.Min(u0, qu); u1 = Math.Max(u1, qu); v0 = Math.Min(v0, qv); v1 = Math.Max(v1, qv);
+                }
+
+                u0 -= pad; u1 += pad; v0 -= pad; v1 += pad;
+
+                // The facets over it, and how far beyond the surface the speck reaches under them.
+                var facets = new List<int>();
+                for (int f = 0; (3 * f) + 2 < faces.Length; f++)
+                    if (OverBox(pu, pv, faces[3 * f], faces[(3 * f) + 1], faces[(3 * f) + 2], u0, u1, v0, v1))
+                        facets.Add(f);
+
+                double thick = 0.0;
+                foreach (var q in speck.Vertices)
+                {
+                    double qu = q.Dot(u), qv = q.Dot(v);
+                    foreach (int f in facets)
+                        if (HeightOn(pu, pv, ph, faces[3 * f], faces[(3 * f) + 1], faces[(3 * f) + 2], qu, qv) is { } on)
+                        {
+                            thick = Math.Max(thick, way * (q.Dot(axis) - on));
+                            break;
+                        }
+                }
+
+                double by = thick + clear;
+                if (by > SpeckThickestMm) continue;
+
+                foreach (int f in facets)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int i = faces[(3 * f) + k];
+                        if (Math.Abs(shift[i]) < by) shift[i] = way * by;
+                    }
+            }
+
+        int moved = shift.Count(by => by != 0.0);
+        if (moved == 0) return (surface, 0);
+
+        var vertices = points.ToBuilder();
+        for (int i = 0; i < count; i++)
+            if (shift[i] != 0.0) vertices[i] = points[i] + (axis * shift[i]);
+
+        var rebuilt = _engine.CreateMesh(vertices.ToImmutable(), surface.Triangles, surface.Metadata);
+        if (rebuilt.IsFailure) return rebuilt.Error;
+        return (rebuilt.Value, moved);
+    }
+
+    /// <summary>Whether a triangle, seen along the axis, overlaps a box - by its own three edges and the box's two.</summary>
+    private static bool OverBox(double[] pu, double[] pv, int a, int b, int c, double u0, double u1, double v0, double v1)
+    {
+        if (Math.Max(pu[a], Math.Max(pu[b], pu[c])) < u0 || Math.Min(pu[a], Math.Min(pu[b], pu[c])) > u1) return false;
+        if (Math.Max(pv[a], Math.Max(pv[b], pv[c])) < v0 || Math.Min(pv[a], Math.Min(pv[b], pv[c])) > v1) return false;
+
+        Span<int> corner = [a, b, c];
+        for (int k = 0; k < 3; k++)
+        {
+            int from = corner[k], to = corner[(k + 1) % 3], third = corner[(k + 2) % 3];
+            double nu = pv[to] - pv[from], nv = pu[from] - pu[to];
+            double inside = (nu * (pu[third] - pu[from])) + (nv * (pv[third] - pv[from]));
+            if (inside == 0.0) continue;
+
+            // The box is wholly beyond this edge when its corner furthest toward the triangle is.
+            double sign = Math.Sign(inside);
+            double cu = sign * nu > 0.0 ? u1 : u0, cv = sign * nv > 0.0 ? v1 : v0;
+            if (sign * ((nu * (cu - pu[from])) + (nv * (cv - pv[from]))) < 0.0) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The height of a triangle over a point seen along the axis, or nothing where the point is not under it.</summary>
+    private static double? HeightOn(double[] pu, double[] pv, double[] ph, int a, int b, int c, double qu, double qv)
+    {
+        double d = ((pv[b] - pv[c]) * (pu[a] - pu[c])) + ((pu[c] - pu[b]) * (pv[a] - pv[c]));
+        if (Math.Abs(d) < 1e-12) return null;
+
+        double wa = (((pv[b] - pv[c]) * (qu - pu[c])) + ((pu[c] - pu[b]) * (qv - pv[c]))) / d;
+        double wb = (((pv[c] - pv[a]) * (qu - pu[c])) + ((pu[a] - pu[c]) * (qv - pv[c]))) / d;
+        double wc = 1.0 - wa - wb;
+        const double slack = -1e-6;
+        if (wa < slack || wb < slack || wc < slack) return null;
+        return (wa * ph[a]) + (wb * ph[b]) + (wc * ph[c]);
     }
 
     /// <summary>
@@ -1475,16 +1710,31 @@ public sealed class PartingMeshFeature
         return new VerifiedParting(pieces[0], pieces[1], report.Value);
     }
 
-    /// <summary>How many times <see cref="CutClear"/> re-cuts after moving the flange off its specks.</summary>
+    /// <summary>
+    /// How many times a cut is made again after its surface has been moved off the specks the cut
+    /// before it left: <see cref="CutClear"/> for a flange, <see cref="CutClearHeightField"/> for a
+    /// height field. What the last of them leaves is refused.
+    /// </summary>
     private const int SpeckPasses = 3;
 
     /// <summary>How far round a speck the flange is moved off it.</summary>
     private const double SpeckReachMm = 2.0;
 
+    /// <summary>
+    /// The thickest a speck may be, in mm, measured along the axis from the height-field surface to
+    /// the speck's far side with the clearance added, for that surface to be moved past it. Anything
+    /// thicker is no crumb: the surface is left where it is and the cut is refused for it. The same
+    /// two millimetres a flange is moved within.
+    /// </summary>
+    private const double SpeckThickestMm = SpeckReachMm;
+
     /// <summary>How close outside the body a flange point has to lie to count as skimming it.</summary>
     private const double SkimMm = 0.5;
 
-    /// <summary>How far past the cutter's own depth a skimming flange point is sunk into the cavity.</summary>
+    /// <summary>
+    /// How far past the cutter's own depth a skimming flange point is sunk into the cavity, and how far
+    /// past it a height-field surface is taken beyond a speck.
+    /// </summary>
     private const double SinkMarginMm = 0.1;
 
     /// <summary>
@@ -1828,6 +2078,18 @@ public sealed record PartingLineParameters
 
     /// <summary>Settings for the border trace; ignored unless <see cref="Source"/> selects it.</summary>
     public ThicknessPartingOptions ThicknessOptions { get; init; } = ThicknessPartingOptions.Default;
+
+    /// <summary>
+    /// How the border trace is made fair once it has been traced - see <see cref="PartingLineFairing"/>.
+    /// Ignored unless <see cref="Source"/> is <see cref="PartingLineSource.ExtrusionBorder"/>, and by a
+    /// line settled by hand, which is used as it was left.
+    ///
+    /// <para>
+    /// Null is the default and what every recipe written before this carries, so those rebuild the
+    /// line they were saved with, point for point. The view sets it for new work.
+    /// </para>
+    /// </summary>
+    public PartingLineFairingOptions? Fairing { get; init; }
 
     /// <summary>
     /// The direction the two halves are pulled apart along. Still meaningful when
@@ -2326,6 +2588,66 @@ public sealed record PartingMeshParameters
     /// </para>
     /// </summary>
     public double? HeightFieldLineToleranceMm { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="PartingMeshSweep.HeightField"/> makes the parting line part of its surface:
+    /// the line's points vertices of the surface's mesh and its segments edges, at the heights they
+    /// were traced at.
+    ///
+    /// <para>
+    /// Off is the default and the surface a recipe from before this replays: a plain grid whose nodes
+    /// beside the line lie within the heights the line has near them, which meets the body beside the
+    /// line in steps a cell long. On, the edge of the mating face at the cavity is the line itself,
+    /// wherever the line has one height over a point. Where two stretches of it pass over one another
+    /// the surface cannot carry both and they are left to the grid as before.
+    /// </para>
+    /// </summary>
+    public bool HeightFieldOnLine { get; init; }
+
+    /// <summary>
+    /// How steeply, in degrees from level, the surface may leave the line so as to leave the body
+    /// square to its skin. Zero, the default, leaves level. Only read with
+    /// <see cref="HeightFieldOnLine"/>.
+    ///
+    /// <para>
+    /// Where the body's wall leans at the line, a face that leaves level gives one half a knife edge
+    /// against the cavity, and under an overhang it leaves a film of mould along the skin. Tilting the
+    /// face toward the skin's normal squares both edges, at the cost of a face that is not level beside
+    /// the line.
+    /// </para>
+    /// </summary>
+    public double HeightFieldLaunchDeg { get; init; }
+
+    /// <summary>How far from the line, in mm, the tilt of <see cref="HeightFieldLaunchDeg"/> is eased out. Zero, the default, asks for none past the facets that touch the line.</summary>
+    public double HeightFieldLaunchReachMm { get; init; }
+
+    /// <summary>
+    /// The least mould, in mm, the height-field surface keeps between itself and the mould's own top
+    /// and bottom wherever the mould is thick enough to keep it on both sides; where it is not, the
+    /// surface takes the middle. Zero, the default, keeps none: the surface may come out through the
+    /// mould's top or bottom at any angle, and the half on that side tapers to nothing along that edge.
+    /// </summary>
+    public double HeightFieldWallMm { get; init; }
+
+    /// <summary>
+    /// Whether the height-field surface is shaped by the block the mould was cut from. False, the
+    /// default, is the surface a recipe from before this replays: one membrane over the box round the
+    /// mould's footprint, pulled by what lies past the mould as much as by what lies in it, and level
+    /// across the parting axis wherever nothing bends it.
+    ///
+    /// <para>
+    /// The difference shows where the body stands tilted in its block, so that the parting axis is
+    /// not square to the direction the mould's outline was carried along. Level across the axis, the
+    /// mating face cuts the block on the slant: it meets the block's two flat ends at the angle of
+    /// the tilt, and each half runs out to a thin end at one end of the block, the longer the thicker
+    /// the mould's wall. True, the face runs along the block wherever nothing bends it, so it meets
+    /// both flat ends square and each half is as thick at one end of the block as at the other; and
+    /// the mould's own faces are the edge of the surface, so nothing past them has a say in it. A
+    /// mould that is not an outline carried along one direction gets only the second of those. See
+    /// <see cref="HeightFieldOptions.LeaveSquare"/>.
+    /// </para>
+    /// </summary>
+    public bool HeightFieldLeaveSquare { get; init; }
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;

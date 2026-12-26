@@ -134,11 +134,43 @@ public partial class PartingScorecard
 
     // The recipe PartingSplitViewModel fixes for new work. Mirrored rather than referenced because the
     // view model lives in the WPF assembly, which this project does not load.
-    private static PartingLineParameters LineRecipe => new()
+    private static PartingLineParameters LineRecipe
     {
-        Source = PartingLineSource.ExtrusionBorder,
-        PullDirection = Vector3.UnitY,
-    };
+        get
+        {
+            // The view's fairing, unless FABOLUS_LINE_FAIRING asks for another: "off" for the line as
+            // it was traced before fairing existed, or "length,wall share,off the surface,facet
+            // allowance" in mm, share, mm, mm (any number of them, in that order) - which is how one
+            // attempt is recorded at several settings of the bounds.
+            var fairing = PartingLineFairingOptions.Default;
+            string? asked = Environment.GetEnvironmentVariable("FABOLUS_LINE_FAIRING")?.Trim();
+            if (!string.IsNullOrEmpty(asked))
+            {
+                if (asked.Equals("off", StringComparison.OrdinalIgnoreCase))
+                {
+                    fairing = null;
+                }
+                else
+                {
+                    var parts = asked.Split(',')
+                        .Select(p => double.Parse(p.Trim(), System.Globalization.CultureInfo.InvariantCulture))
+                        .ToArray();
+
+                    if (parts.Length > 0) fairing = fairing with { LengthMm = parts[0] };
+                    if (parts.Length > 1) fairing = fairing with { WallShare = parts[1] };
+                    if (parts.Length > 2) fairing = fairing with { SurfaceToleranceMm = parts[2] };
+                    if (parts.Length > 3) fairing = fairing with { FacetAllowanceMm = parts[3] };
+                }
+            }
+
+            return new()
+            {
+                Source = PartingLineSource.ExtrusionBorder,
+                PullDirection = Vector3.UnitY,
+                Fairing = fairing,
+            };
+        }
+    }
 
     private static PartingMeshParameters MeshRecipe(PartingMeshSweep sweep) => PartingMeshParameters.Default with
     {
@@ -167,6 +199,21 @@ public partial class PartingScorecard
         HeightFieldMaxSlopeDeg = HeightFieldMaxSlopeDeg,
         HeightFieldHoldLine = HeightFieldHoldLine,
         HeightFieldLineToleranceMm = HeightFieldLineToleranceMm,
+
+        // The line as edges of the surface's own mesh, as the view has it. FABOLUS_HEIGHTFIELD_ON_LINE=0
+        // scores the plain grid of round 1 for comparison.
+        HeightFieldOnLine = Setting("FABOLUS_HEIGHTFIELD_ON_LINE", 1.0) != 0.0,
+
+        // The surface run along the block the mould is, so that it meets the mould's outer faces
+        // square, as the view has it. FABOLUS_HEIGHTFIELD_SQUARE=0 scores the surface that lies level
+        // across the parting axis out to the edge of the grid.
+        HeightFieldLeaveSquare = Setting("FABOLUS_HEIGHTFIELD_SQUARE", 1.0) != 0.0,
+
+        // The slope the surface leaves the line at: left to the membrane, as the view has it.
+        // FABOLUS_HEIGHTFIELD_LAUNCH (degrees) and FABOLUS_HEIGHTFIELD_LAUNCH_REACH (mm) score a surface
+        // asked to leave along the skin's normal instead.
+        HeightFieldLaunchDeg = Setting("FABOLUS_HEIGHTFIELD_LAUNCH", 0.0),
+        HeightFieldLaunchReachMm = Setting("FABOLUS_HEIGHTFIELD_LAUNCH_REACH", 0.0),
         Thickening = PartingMeshThickening.ExtrudeFacingFolds,
         // The centre is left at the mean, as the view leaves it: the other choice moves it on
         // larynx_large alone, which the loft does not part either way.
@@ -898,6 +945,17 @@ public partial class PartingScorecard
         if (!heightField && !sideSolid && specksFirst > 0 && PartingPieces.Substantial(components).Count >= 2)
         {
             var cleared = _sut.CutClear(mould, surface, body, resolved);
+            if (cleared.IsSuccess)
+            {
+                components = cleared.Value.Components;
+                specksFinal = components.Count(PartingPieces.IsSpeck);
+            }
+        }
+        else if (heightField && specksFirst > 0 && PartingPieces.Substantial(components).Count >= 2)
+        {
+            // The checked height-field route's own correction: the surface moved past each speck and
+            // the mould cut again, as SplitHeightFieldVerified does it.
+            var cleared = _sut.CutClearHeightField(mould, surface, resolved);
             if (cleared.IsSuccess)
             {
                 components = cleared.Value.Components;

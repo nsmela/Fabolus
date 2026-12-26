@@ -39,6 +39,14 @@ public sealed record PartingSplitReport(bool WasChecked, IReadOnlyList<PartingSp
     /// <summary>The report of a split nobody checked.</summary>
     public static PartingSplitReport Unchecked { get; } = new(false, []);
 
+    /// <summary>
+    /// How many slivers of mould the first cut left between the halves that were then cleared by
+    /// moving the parting surface into the body's cavity round them and cutting again. They are not
+    /// thrown away: each ends up part of the half it lies against. Counted for the height-field split;
+    /// zero for one that left none, and for the routes that do not count them.
+    /// </summary>
+    public int SpecksCleared { get; init; }
+
     public bool HasWarnings => Warnings.Count > 0;
 
     /// <summary>The warnings as one passage, for a place that shows text.</summary>
