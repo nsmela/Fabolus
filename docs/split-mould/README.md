@@ -4,8 +4,10 @@ Branch `feat/split-mould`. This folder is the working record of an effort to mak
 produce a mould that comes apart, on every body in `tests/files/3mf`, the two larynx bodies included.
 It is excluded from the published docs (`mkdocs.yml`, `exclude_docs`).
 
-- [`results.md`](results.md): **where it ended up**: what was built, the verdict on every body, what it
+- [`results.md`](results.md): **where round 1 ended up**: what was built, the verdict on every body, what it
   costs, what was tried and not kept, and the decisions left for the owner.
+- [`round-2.md`](round-2.md): **where it stands now**: why round 1's moulds were turned down, what the
+  halves look like today, what it cost, and what is still wrong and still to decide.
 - [`history-report.md`](history-report.md): what had been tried on the split before this effort, what failed, where it stood.
 - [`attempts/`](attempts/): one folder per recorded attempt, each with the scorecard for all eight
   bodies, its contact sheets, the delta against the baseline, and `notes.md` saying what was tried and
@@ -60,6 +62,7 @@ half alone, from its mating side and across its thickness.
 | [s-07](attempts/s-07-a-slope-at-the-line-at-the-decided-wall/notes.md) | a slope asked where the surface leaves the line, so each half has an edge of 75 degrees against its cavity and not a film of mould over the skin; eased out over 4 mm, given back over 6, and held back where the mould has little room round the line ([rebuilt at 2 mm](attempts/s-07-a-slope-at-the-line-rebuilt-at-2-mm/notes.md), [as saved](attempts/s-07-a-slope-at-the-line-as-saved/notes.md)) | yes; chin's lower half still shows a band, and larynx_small is not helped |
 | [s-08](attempts/s-08-chins-lower-half-pulled-square-at-the-decided-wall/notes.md) | chin's lower half, the one half that is still a wedge: a straight run past the body's ends, the pull turned square to the mould, and the two rules behind its dimples ([rebuilt at 2 mm](attempts/s-08-chins-lower-half-pulled-square-rebuilt-at-2-mm/notes.md), [as saved](attempts/s-08-chins-lower-half-pulled-square-as-saved/notes.md)) | no: each cures chin at another body's cost |
 | [20-round-2-combined](attempts/20-round-2-combined/notes.md) | everything round 2 has merged, in one scorecard: the loft beside the height field on all eight bodies at the wall the mould view builds | yes: the state of the branch. The loft parts 6 of 8 there, the height field 8 of 8 |
+| [21](attempts/21-the-line-floated-on-the-finished-surface/notes.md) | the fair line floated up to half a millimetre off the body's facets, on the finished surface, so the choice can be made on finished halves | no (a setting, left at zero): the line turns half as often, and the half's edge is then 0.2 mm off it |
 
 ## The goal
 

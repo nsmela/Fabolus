@@ -10,9 +10,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Parting split (experimental): a fourth parting mesh, **Height field**. It has one height over
   every point seen along the parting axis, so it cannot fold over itself and the halves cannot
   hook each other. It parts all eight test bodies with nothing doubled back and nothing
-  overlapping when slid apart, larynx_large and larynx_small included. It meets the body near
-  the parting line, not exactly on it: within a few tenths of a millimetre on average (0.8 mm on
-  larynx_large), and 6.5 mm away at worst on larynx_large, where the line crosses over itself.
+  overlapping when slid apart, larynx_large and larynx_small included. It meets the body on the
+  parting line: within a tenth of a millimetre on average on six of the test bodies, 0.2 mm on
+  larynx_small, and 0.7 mm on larynx_large, where the line crosses over itself and the split is
+  up to 6 mm from it. Where the body's skin lies nearly level across the line, the face leaves
+  the line on a short slope, so that neither half is left a film of mould over the skin; it shows
+  as a bevel a few millimetres wide round the cavity. Crumbs the cut leaves are cleared.
   **Loft to the mould** stays the default; a refused split now suggests **Height field**.
 - Mould: a **Size walls from the body** preference on the **Mould** page, on by default. Turn it
   off to start new moulds from the fixed **Wall thickness** and **Base height** as before. It is
@@ -27,10 +30,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
   height is shown to a tenth of a millimetre, like the wall. A mould already generated, or left
   part-way set up with its channels, reopens with its own wall and base, and a saved project
   reopens as the mould it was saved as.
-- Parting split: **Loft to the mould** now parts chin without a warning and larynx_small without
-  being refused. The parting axis is taken from the direction the parting line's outline is
-  simplest from, the loft's inner ring is kept inside the body where the wall is thin, and the
-  cutter no longer crosses itself at a sharp fold. larynx_large is still refused with the loft.
+- Parting split: **Loft to the mould** now parts chin without a warning, and larynx_small without
+  being refused in a mould with a thin wall. The parting axis is taken from the direction the
+  parting line's outline is simplest from, the loft's inner ring is kept inside the body where
+  the wall is thin, and the cutter no longer crosses itself at a sharp fold. larynx_large is
+  still refused with the loft, and in a mould with the new, thicker wall so is larynx_small, for
+  slivers the cut cannot clear; **Height field** parts both. In a thick-walled mould the loft can
+  leave one half tapering to a thin edge (chin and scalp among the test bodies), which the
+  height field does not.
+- Parting split: the automatic parting line is made fair before the split is cut. It turns less
+  sharply and less often, stays on the body and inside the rim, and the direction the halves are
+  pulled apart in no longer changes with single points of the line. A split saved before this
+  reopens with the line it was saved with.
 - Parting split: **Halfway between the skins** is cut with the solid its surface bounds, so it is
   no longer refused for a parting mesh that crosses itself or is not a clean solid. Its halves
   still lock when pulled apart on most bodies, which is shown as a **Check before printing** note.

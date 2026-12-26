@@ -44,7 +44,7 @@ Fabolus builds the parting mesh — the thin surface that will cut the mould —
 - **Cutter Thickness** (0.1–5.0 mm) sets how thick the cut is.
 - **Parting Mesh** chooses the surface the halves meet on. Changing it clears the mesh; press **Back** then **Next** to rebuild it.
     - **Loft to the mould** lofts out to a ring on the mould. It passes exactly through the parting line and is the one to start with.
-    - **Height field** has one height over every point, seen along the parting axis, so it cannot fold over itself and the halves cannot hook each other. Use it when the loft is refused, as on a larynx mould. It meets the body within a few tenths of a millimetre of the parting line, not exactly on it, and further off where the line crosses over itself.
+    - **Height field** has one height over every point, seen along the parting axis, so it cannot fold over itself and the halves cannot hook each other. Use it when the loft is refused, as on a larynx mould. It meets the body on the parting line, to within a tenth or two of a millimetre, and further off where the line crosses over itself. Where the body's skin lies nearly flat across the line, the face leaves the line on a short slope, which shows as a narrow bevel round the cavity.
     - **Follow the body's normals** marches out along the body's surface, so the mating face carries the body's shape out to the mould wall.
     - **Halfway between the skins** parts the mould where it is equally far from both sides of the body. It is much steeper, takes several seconds to build, and its halves often lock when pulled apart. The halves meet with no gap, so **Cutter Thickness** does not apply.
 

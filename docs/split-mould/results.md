@@ -5,6 +5,9 @@ Where `feat/split-mould` stands after the three tracks were merged. Every figure
 uses, unless another attempt is named. What was tried before this effort is in
 [`history-report.md`](history-report.md).
 
+This is the state at the end of round 1. Its moulds passed every gate and were turned down on sight;
+what has been done since, and where the split stands now, is in [`round-2.md`](round-2.md).
+
 ## The three goals
 
 | goal | result |
