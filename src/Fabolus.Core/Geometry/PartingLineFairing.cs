@@ -310,18 +310,15 @@ public static class PartingLineFairing
         for (int i = 0; i < n; i++)
             result[i] = projector is null ? fair[i] : Place(fair[i], keptTolerance);
 
-        // Handed on evenly spaced. Where the line turns a corner of the body the points gather - three
-        // of them in a millimetre on a loop spaced at one and a half - and a surface built out from
-        // the line a sample at a time folds on edges that short. The same curve is walked again at
-        // equal steps, and each point put back on the skin and inside the wall as before.
-        if (Gathered(result, spacing))
+        // Handed on with no step much shorter than the rest. Where the line turns a corner of the body
+        // the points gather - three of them in a millimetre on a loop spaced at one and a half - and a
+        // surface built out from the line a sample at a time folds on edges that short. The stretch
+        // they gathered in is walked again at equal steps, and each point of it put back on the skin
+        // and inside the wall as before. The rest of the loop is not touched.
+        foreach (int i in SpacedOut(result, spacing))
         {
-            result = Resample(result, n);
-            for (int i = 0; i < n; i++)
-            {
-                if (projector is not null) result[i] = Place(result[i], keptTolerance);
-                result[i] = Within(i, result[i], keptTolerance);
-            }
+            if (projector is not null) result[i] = Place(result[i], keptTolerance);
+            result[i] = Within(i, result[i], keptTolerance);
         }
 
         var moved = new double[n];
@@ -800,18 +797,92 @@ public static class PartingLineFairing
     // ---------------------------------------------------------------- helpers
 
     /// <summary>
-    /// The shortest step a loop may be handed on with, as a share of its spacing. Under it the loop is
-    /// spaced out again.
+    /// The shortest step a loop may be handed on with, as a share of its spacing. A stretch with a
+    /// shorter one in it is spaced out again.
     /// </summary>
     private const double ShortestStepShare = 0.6;
 
-    /// <summary>True when some step of the closed loop is shorter than the least it may be handed on with.</summary>
-    private static bool Gathered(Vector3[] points, double spacing)
-    {
-        for (int i = 0; i < points.Length; i++)
-            if (points[i].DistanceTo(points[(i + 1) % points.Length]) < ShortestStepShare * spacing) return true;
+    /// <summary>
+    /// How many steps either side of a short one are spaced out with it: enough of the loop for the
+    /// points that gathered to have somewhere to go.
+    /// </summary>
+    private const int SpacedWith = 3;
 
-        return false;
+    /// <summary>
+    /// Spaces out, in place, each stretch of the closed loop that has a step shorter than
+    /// <see cref="ShortestStepShare"/> of <paramref name="spacing"/> in it: the points inside the
+    /// stretch are put at equal steps along the line the stretch already draws, and its two ends stay
+    /// where they are. Returns the points that were moved.
+    /// </summary>
+    private static List<int> SpacedOut(Vector3[] points, double spacing)
+    {
+        int n = points.Length;
+        var moved = new List<int>();
+
+        // The steps to be evened: each short one, and those either side of it.
+        var marked = new bool[n];
+        bool any = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (points[i].DistanceTo(points[(i + 1) % n]) >= ShortestStepShare * spacing) continue;
+
+            any = true;
+            for (int k = -SpacedWith; k <= SpacedWith; k++) marked[((i + k) % n + n) % n] = true;
+        }
+
+        if (!any) return moved;
+
+        // A step that is not marked, to start the walk round from; with none, the whole loop is one
+        // stretch with no ends to keep.
+        int start = Array.IndexOf(marked, false);
+        if (start < 0)
+        {
+            var even = Resample(points, n);
+            for (int i = 0; i < n; i++)
+            {
+                points[i] = even[i];
+                moved.Add(i);
+            }
+
+            return moved;
+        }
+
+        var before = (Vector3[])points.Clone();
+        int at = 1;
+        while (at <= n)
+        {
+            int first = (start + at) % n;
+            if (!marked[first])
+            {
+                at++;
+                continue;
+            }
+
+            // Steps first .. first + count - 1 are marked: points first .. first + count, ends kept.
+            int count = 0;
+            while (marked[(first + count) % n]) count++;
+
+            var along = new double[count + 1];
+            for (int k = 0; k < count; k++)
+                along[k + 1] = along[k] + before[(first + k) % n].DistanceTo(before[(first + k + 1) % n]);
+
+            int segment = 0;
+            for (int k = 1; k < count; k++)
+            {
+                double target = along[count] * k / count;
+                while (segment < count - 1 && along[segment + 1] < target) segment++;
+
+                double length = along[segment + 1] - along[segment];
+                double share = length < 1e-12 ? 0.0 : (target - along[segment]) / length;
+                int index = (first + k) % n;
+                points[index] = before[(first + segment) % n].LerpTo(before[(first + segment + 1) % n], share);
+                moved.Add(index);
+            }
+
+            at += count;
+        }
+
+        return moved;
     }
 
     /// <summary>A closed curve as <paramref name="count"/> points evenly spaced along its length.</summary>
