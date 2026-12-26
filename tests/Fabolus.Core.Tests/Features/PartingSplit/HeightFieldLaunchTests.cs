@@ -259,7 +259,8 @@ public class HeightFieldLaunchTests
 
     private static readonly PartingLineParameters Line = new()
     {
-        Source = PartingLineSource.ExtrusionBorder, PullDirection = Vector3.UnitY, Fairing = PartingLineFairingOptions.Default,
+        Source = PartingLineSource.ExtrusionBorder, PullDirection = Vector3.UnitY,
+        Fairing = PartingLineFairingOptions.Default with { BackwardStepMm = 1.0 },
     };
 
     [Theory]

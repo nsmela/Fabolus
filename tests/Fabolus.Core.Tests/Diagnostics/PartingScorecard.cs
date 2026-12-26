@@ -209,7 +209,6 @@ public partial class PartingScorecard
         // square, as the view has it. FABOLUS_HEIGHTFIELD_SQUARE=0 scores the surface that lies level
         // across the parting axis out to the edge of the grid.
         HeightFieldLeaveSquare = Setting("FABOLUS_HEIGHTFIELD_SQUARE", 1.0) != 0.0,
-        HeightFieldStraightPastEnds = Setting("FABOLUS_HEIGHTFIELD_STRAIGHT", 0.0) != 0.0,
 
         // The slope the surface is asked to leave the line at, how far out it is eased, and the
         // length its rise is given back over, as the view has them. FABOLUS_HEIGHTFIELD_LAUNCH=0

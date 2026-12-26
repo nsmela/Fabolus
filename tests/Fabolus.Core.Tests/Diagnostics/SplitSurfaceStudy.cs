@@ -145,7 +145,7 @@ public class SplitSurfaceStudy
                 CellMm = resolved.HeightFieldCellMm, MaxSlopeDeg = resolved.HeightFieldMaxSlopeDeg, HoldLine = resolved.HeightFieldHoldLine,
                 LineToleranceMm = resolved.HeightFieldLineToleranceMm, OnLine = true, LaunchDeg = resolved.HeightFieldLaunchDeg,
                 LaunchReachMm = resolved.HeightFieldLaunchReachMm, LaunchBackMm = resolved.HeightFieldLaunchBackMm,
-                LeaveSquare = resolved.HeightFieldLeaveSquare, StraightPastEnds = resolved.HeightFieldStraightPastEnds,
+                LeaveSquare = resolved.HeightFieldLeaveSquare,
             });
             if (solved.IsSuccess)
             {
@@ -1230,6 +1230,5 @@ internal static class SplitSurfaceRecipe
         HeightFieldLaunchReachMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH_REACH", 0.0),
         HeightFieldLaunchBackMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH_BACK", 0.0),
         HeightFieldLeaveSquare = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_SQUARE", 0.0) > 0.0,
-        HeightFieldStraightPastEnds = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_STRAIGHT", 0.0) > 0.0,
     };
 }

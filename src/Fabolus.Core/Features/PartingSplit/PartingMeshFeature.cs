@@ -1318,7 +1318,6 @@ public sealed class PartingMeshFeature
         LaunchReachMm = parameters.HeightFieldLaunchReachMm,
         LaunchBackMm = parameters.HeightFieldLaunchBackMm,
         LeaveSquare = parameters.HeightFieldLeaveSquare,
-        StraightPastEnds = parameters.HeightFieldStraightPastEnds,
     };
 
     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
@@ -2651,15 +2650,6 @@ public sealed record PartingMeshParameters
     /// </para>
     /// </summary>
     public bool HeightFieldLeaveSquare { get; init; }
-
-    /// <summary>
-    /// Whether, past the ends of the body, the height-field surface runs straight along the block the
-    /// mould was cut from and keeps the height it left the body at, where the membrane would turn on
-    /// its way to the end of the block and leave one half thin there. Off, the default, it is the
-    /// membrane all the way. Only read with <see cref="HeightFieldLeaveSquare"/>. See
-    /// <see cref="HeightFieldOptions.StraightPastEnds"/>.
-    /// </summary>
-    public bool HeightFieldStraightPastEnds { get; init; }
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;

@@ -1,7 +1,6 @@
 using Fabolus.Core.Geometry;
 using FluentAssertions;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Fabolus.Core.Tests.Features.PartingSplit;
 
@@ -12,10 +11,6 @@ namespace Fabolus.Core.Tests.Features.PartingSplit;
 /// </summary>
 public class HeightFieldBlockTests
 {
-    private readonly ITestOutputHelper _out;
-
-    public HeightFieldBlockTests(ITestOutputHelper output) => _out = output;
-
     [Fact]
     public void Solve_ToldWhereTheMouldEnds_ComesUpToThatEdgeLevel_WhateverHoldsTheSurfaceBeyondIt()
     {
@@ -145,88 +140,6 @@ public class HeightFieldBlockTests
         for (int i = 0; i <= 40; i += 8)
             kept.Heights[(row * nu) + i].Should().BeApproximately(0.4 * i, 0.05, $"{i} mm from the held column, nothing asked");
         level.Heights[(row * nu) + 40].Should().BeLessThan(0.6 * kept.Heights[(row * nu) + 40]);
-    }
-
-    /// <summary>
-    /// A grid with a body across the middle of it, twelve rows of it, held on a slope across the
-    /// block: three millimetres up for every ten across. The block runs along V, and there are thirty
-    /// millimetres of it past each end of the body.
-    /// </summary>
-    private static (HeightFieldGrid Layout, HeightFieldLimits Limits) TiltedAcrossTheBlock()
-    {
-        int nu = 49, nv = 73;
-        var layout = new HeightFieldGrid
-        {
-            Axis = Vector3.UnitZ, U = Vector3.UnitX, V = Vector3.UnitY, U0 = 0.0, V0 = 0.0, Cell = 1.0,
-            Nu = nu, Nv = nv, Heights = new double[nu * nv],
-        };
-
-        var top = new double[nu * nv];
-        var bottom = new double[nu * nv];
-        Array.Fill(top, double.PositiveInfinity);
-        Array.Fill(bottom, double.NegativeInfinity);
-        for (int j = 30; j <= 42; j++)
-            for (int i = 8; i <= 40; i++)
-                top[(j * nu) + i] = bottom[(j * nu) + i] = 0.3 * (i - 24);
-
-        return (layout, new HeightFieldLimits { Top = top, Bottom = bottom });
-    }
-
-    [Fact]
-    public void PastTheEnds_AreTheNodesFurtherAlongTheBlockThanAnyOfTheBodyIs_InTheRowsBesideItToo()
-    {
-        var (layout, limits) = TiltedAcrossTheBlock();
-        var past = HeightFieldParting.PastTheEnds(limits, layout, alongU: false);
-
-        int nu = layout.Nu;
-        past[(10 * nu) + 24].Should().BeTrue("ten rows in, under the body's nearer end");
-        past[(60 * nu) + 24].Should().BeTrue("past its further end");
-        past[(36 * nu) + 24].Should().BeFalse("in the body");
-        past[(30 * nu) + 8].Should().BeFalse("at its corner");
-        past[(10 * nu) + 4].Should().BeTrue("a row that passes beside the body is past its end where the rows through it are");
-        past[(36 * nu) + 4].Should().BeFalse("and beside the body it is beside it");
-        past[(36 * nu) + 44].Should().BeFalse();
-
-        // Along the other way the same body's ends are its sides.
-        var other = HeightFieldParting.PastTheEnds(limits, layout, alongU: true);
-        other[(36 * nu) + 4].Should().BeTrue();
-        other[(36 * nu) + 44].Should().BeTrue();
-        other[(10 * nu) + 24].Should().BeFalse();
-    }
-
-    [Fact]
-    public void Solve_ToldWhichNodesArePastTheEndsOfTheBody_RunsStraightAlongTheBlockFromTheBodysEnd()
-    {
-        // Left to itself the surface past the end of the body gives the slope up as it goes: thirty
-        // millimetres on, at the end of the block, most of it has gone, and with it the surface has
-        // moved toward one wall on one side of the block and toward the other wall on the other side.
-        var (layout, limits) = TiltedAcrossTheBlock();
-        var membrane = HeightFieldParting.Solve(layout, limits, HeightFieldOptions.Default, start: 0.0);
-
-        var straight = HeightFieldParting.Solve(
-            layout,
-            new HeightFieldLimits { Top = limits.Top, Bottom = limits.Bottom, PastAlongV = HeightFieldParting.PastTheEnds(limits, layout, alongU: false) },
-            HeightFieldOptions.Default, start: 0.0);
-
-        int nu = layout.Nu;
-        double At(HeightFieldGrid grid, int i, int j) => grid.Heights[(j * nu) + i];
-        _out.WriteLine(
-            $"held at -3.6 and 3.6 twelve millimetres either side of the middle. Thirty millimetres past the body's end: " +
-            $"left to itself {At(membrane, 12, 0):F2} and {At(membrane, 36, 0):F2}, run straight {At(straight, 12, 0):F2} and {At(straight, 36, 0):F2}; " +
-            $"fifteen past: {At(membrane, 12, 15):F2} and {At(membrane, 36, 15):F2}, run straight {At(straight, 12, 15):F2} and {At(straight, 36, 15):F2}");
-
-        foreach (int j in new[] { 0, 15, 57, 72 })
-        {
-            At(straight, 12, j).Should().BeApproximately(-3.6, 0.6, $"row {j}, twelve millimetres to one side");
-            At(straight, 36, j).Should().BeApproximately(3.6, 0.6, $"row {j}, twelve to the other");
-            At(straight, 24, j).Should().BeApproximately(0.0, 0.3, $"row {j}, in the middle");
-        }
-
-        Math.Abs(At(membrane, 36, 0) - At(membrane, 12, 0)).Should().BeLessThan(0.6 * 7.2);
-
-        // In the body and on it nothing has moved.
-        At(straight, 12, 36).Should().BeApproximately(-3.6, 1e-9);
-        At(straight, 36, 30).Should().BeApproximately(3.6, 1e-9);
     }
 
     [Fact]

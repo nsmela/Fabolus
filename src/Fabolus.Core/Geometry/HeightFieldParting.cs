@@ -137,34 +137,6 @@ public sealed record HeightFieldOptions
     /// </summary>
     public bool LeaveSquare { get; init; }
 
-    /// <summary>
-    /// Whether, past the ends of the body, the surface runs straight along the block the mould was cut
-    /// from. Only read with <see cref="LeaveSquare"/>, and only for a mould that is such a block.
-    ///
-    /// <para>
-    /// Between the body and an end of the block the membrane is free to turn, and where the line
-    /// stands at one height under one side of the body and at another under the other it spends that
-    /// room levelling the two: the face leans across the block on its way to the end, and comes out
-    /// through the end nearer one wall than it left the body. The half on that side is thinner at the
-    /// end of the block than it is beside the cavity, by the lean times the distance.
-    /// </para>
-    ///
-    /// <para>
-    /// On, a node past the end of the body - further along the block than any of the body is - is
-    /// tied along the block and hardly at all across it. Each row is then a string hung from where
-    /// the body ends: the face keeps, all the way to the end of the block, the height it has there,
-    /// and what was a lean is a turn taken beside the body where the line takes it. Beside the body,
-    /// and between two parts of it, nothing changes.
-    /// </para>
-    ///
-    /// <para>
-    /// The grid's rows have to run along the block for there to be such a tie to make, and they do
-    /// whenever the parting axis has no lean sideways of the block; within ten degrees counts. A block
-    /// that lies further askew of the grid is left the membrane it was.
-    /// </para>
-    /// </summary>
-    public bool StraightPastEnds { get; init; }
-
     public static HeightFieldOptions Default { get; } = new();
 }
 
@@ -319,17 +291,6 @@ public sealed class HeightFieldLimits
     public double[]? MouldHigh { get; init; }
 
     /// <summary>
-    /// The nodes past the ends of the body, when the block the mould was cut from runs along the
-    /// grid's U: a link along V between two of them weighs next to nothing, so each row of them along
-    /// U keeps the height it leaves the body at. Null when the block does not run along U, or when
-    /// nothing is asked - see <see cref="HeightFieldOptions.StraightPastEnds"/>.
-    /// </summary>
-    public bool[]? PastAlongU { get; init; }
-
-    /// <summary>The same where the block runs along V, and the links that weigh next to nothing are those along U - see <see cref="PastAlongU"/>.</summary>
-    public bool[]? PastAlongV { get; init; }
-
-    /// <summary>
     /// The slope the surface runs at wherever nothing bends it, as its rise per mm along U; with
     /// <see cref="RunV"/>, which is the same along V. Zero and zero is a surface that lies level across
     /// the axis where it is free, which is the membrane as it always was. Anything else is the same
@@ -451,7 +412,7 @@ public static class HeightFieldParting
             limits = seam.Hold(limits, cells, room);
         }
 
-        if (over is not null) limits = WithMould(limits, layout, over, carried, run, options.StraightPastEnds);
+        if (over is not null) limits = WithMould(limits, layout, over, run);
 
         var solved = Solve(layout, limits, options, start);
 
@@ -573,7 +534,6 @@ public static class HeightFieldParting
         Top = limits.Top, Bottom = limits.Bottom,
         CutLength = limits.CutLength, CutHeight = limits.CutHeight,
         MouldLow = limits.MouldLow, MouldHigh = limits.MouldHigh, RunU = limits.RunU, RunV = limits.RunV,
-        PastAlongU = limits.PastAlongU, PastAlongV = limits.PastAlongV,
     };
 
     /// <summary>
@@ -658,7 +618,6 @@ public static class HeightFieldParting
             LeanShare = limits.LeanShare, Back = limits.Back,
             CutLength = limits.CutLength, CutHeight = cut,
             MouldLow = Heights(limits.MouldLow), MouldHigh = Heights(limits.MouldHigh),
-            PastAlongU = limits.PastAlongU, PastAlongV = limits.PastAlongV,
         };
     }
 
@@ -799,33 +758,13 @@ public static class HeightFieldParting
     /// surface runs at where nothing bends it, which is the lie of the block the mould was cut from
     /// (<see cref="RunOf"/>). See <see cref="HeightFieldOptions.LeaveSquare"/>.
     /// </summary>
-    private static HeightFieldLimits WithMould(
-        HeightFieldLimits limits, HeightFieldGrid layout, MouldOver over, Vector3? block, Vector3 run, bool straight)
+    private static HeightFieldLimits WithMould(HeightFieldLimits limits, HeightFieldGrid layout, MouldOver over, Vector3 run) => new()
     {
-        double[] high = over.High, low = over.Low;
-        bool[]? pastAlongU = null, pastAlongV = null;
-        if (block is { } carried)
-        {
-            // The block as the grid sees it, where the axis lies more across it than along it: that is
-            // when the surface runs along the block at all.
-            double along = carried.Dot(layout.Axis);
-            var flat = carried - (layout.Axis * along);
-            if (straight && flat.Length >= Math.Abs(along) && flat.Length > 1e-9)
-            {
-                if (Math.Abs(flat.Dot(layout.U)) >= BlockOnGrid * flat.Length) pastAlongU = PastTheEnds(limits, layout, true);
-                else if (Math.Abs(flat.Dot(layout.V)) >= BlockOnGrid * flat.Length) pastAlongV = PastTheEnds(limits, layout, false);
-            }
-        }
-
-        return new HeightFieldLimits
-        {
-            Top = limits.Top, Bottom = limits.Bottom, FinestTop = limits.FinestTop, FinestBottom = limits.FinestBottom,
-            LeanU = limits.LeanU, LeanV = limits.LeanV, LeanShare = limits.LeanShare, Back = limits.Back,
-            CutLength = limits.CutLength, CutHeight = limits.CutHeight,
-            PastAlongU = pastAlongU, PastAlongV = pastAlongV,
-            MouldLow = low, MouldHigh = high, RunU = run.Dot(layout.U), RunV = run.Dot(layout.V),
-        };
-    }
+        Top = limits.Top, Bottom = limits.Bottom, FinestTop = limits.FinestTop, FinestBottom = limits.FinestBottom,
+        LeanU = limits.LeanU, LeanV = limits.LeanV, LeanShare = limits.LeanShare, Back = limits.Back,
+        CutLength = limits.CutLength, CutHeight = limits.CutHeight,
+        MouldLow = over.Low, MouldHigh = over.High, RunU = run.Dot(layout.U), RunV = run.Dot(layout.V),
+    };
 
     /// <summary>
     /// How far each node is from the nearest node with none of the mould over it, in cells across the
@@ -867,43 +806,6 @@ public static class HeightFieldParting
             }
 
         return away;
-    }
-
-    /// <summary>A block runs along a row of the grid when it is this nearly along it: the cosine of ten degrees.</summary>
-    private const double BlockOnGrid = 0.9848;
-
-    /// <summary>What a link across the block weighs between two nodes past the ends of the body, against one along it.</summary>
-    private const double PastAcrossWeight = 0.03;
-
-    /// <summary>
-    /// The nodes past the ends of the body: those further along the block, either way, than any node
-    /// with any of the body over or under it. Rows of the grid that pass beside the body are past its
-    /// ends where the rows through it are.
-    /// </summary>
-    internal static bool[] PastTheEnds(HeightFieldLimits limits, HeightFieldGrid layout, bool alongU)
-    {
-        int nu = layout.Nu, nv = layout.Nv;
-        int rows = alongU ? nv : nu, steps = alongU ? nu : nv;
-        int first = int.MaxValue, last = -1;
-        for (int r = 0; r < rows; r++)
-            for (int k = 0; k < steps; k++)
-            {
-                int n = alongU ? (r * nu) + k : (k * nu) + r;
-                if (double.IsPositiveInfinity(limits.Top[n]) && double.IsNegativeInfinity(limits.Bottom[n])) continue;
-
-                first = Math.Min(first, k);
-                last = Math.Max(last, k);
-            }
-
-        var past = new bool[nu * nv];
-        if (last < 0) return past;
-
-        for (int r = 0; r < rows; r++)
-            for (int k = 0; k < steps; k++)
-                if (k < first || k > last)
-                    past[alongU ? (r * nu) + k : (k * nu) + r] = true;
-
-        return past;
     }
 
     private static int RoundUp(int value, int multiple) => ((Math.Max(value, 1) + multiple - 1) / multiple) * multiple;
@@ -1366,8 +1268,6 @@ public static class HeightFieldParting
         public double[]? CutHeight { get; init; }
         public double[]? MouldLow { get; init; }
         public double[]? MouldHigh { get; init; }
-        public bool[]? PastAlongU { get; init; }
-        public bool[]? PastAlongV { get; init; }
 
         /// <summary>The height each node is held to by a spring of its own, and the spring's weight; null to hold none.</summary>
         public double[]? Anchor { get; set; }
@@ -1422,8 +1322,6 @@ public static class HeightFieldParting
             CutHeight = stride == 1 ? limits.CutHeight : null,
             MouldLow = limits.MouldLow is null ? null : new double[cu * cv],
             MouldHigh = limits.MouldHigh is null ? null : new double[cu * cv],
-            PastAlongU = limits.PastAlongU is null ? null : new bool[cu * cv],
-            PastAlongV = limits.PastAlongV is null ? null : new bool[cu * cv],
         };
 
         int back = (stride / 2) - 1 + (stride == 1 ? 1 : 0), ahead = stride / 2;
@@ -1446,8 +1344,6 @@ public static class HeightFieldParting
                     level.MouldHigh[n] = limits.MouldHigh![fine];
                 }
 
-                if (level.PastAlongU is not null) level.PastAlongU[n] = limits.PastAlongU![(cj * stride * nu) + (ci * stride)];
-                if (level.PastAlongV is not null) level.PastAlongV[n] = limits.PastAlongV![(cj * stride * nu) + (ci * stride)];
 
                 level.Top[n] = least;
                 level.Bottom[n] = most;
@@ -1501,9 +1397,6 @@ public static class HeightFieldParting
         double[]? mouldLow = level.MouldLow, mouldHigh = level.MouldHigh;
         var outside = mouldLow is not null && mouldHigh is not null ? new bool[h.Length] : null;
 
-        // Past the ends of the body a link across the block weighs next to nothing: which links those
-        // are depends on which way the block runs on the grid.
-        bool[]? thinU = level.PastAlongV, thinV = level.PastAlongU;
         double[]? anchor = level.Anchor, anchorWeight = level.AnchorWeight;
         Span<double> hk = stackalloc double[5];
         Span<double> wk = stackalloc double[5];
@@ -1533,11 +1426,10 @@ public static class HeightFieldParting
                     int n = (j * nu) + i, count = 0;
                     bool inside = inBody[n], away = outside is not null && outside[n];
 
-                    double acrossU = thinU is not null && thinU[n] ? PastAcrossWeight : 1.0, acrossV = thinV is not null && thinV[n] ? PastAcrossWeight : 1.0;
-                    if (i > 0) { hk[count] = h[n - 1]; wk[count++] = (inside && inBody[n - 1]) || (away && outside![n - 1]) ? CavityWeight : acrossU < 1.0 && thinU![n - 1] ? acrossU : 1.0; }
-                    if (i < nu - 1) { hk[count] = h[n + 1]; wk[count++] = (inside && inBody[n + 1]) || (away && outside![n + 1]) ? CavityWeight : acrossU < 1.0 && thinU![n + 1] ? acrossU : 1.0; }
-                    if (j > 0) { hk[count] = h[n - nu]; wk[count++] = (inside && inBody[n - nu]) || (away && outside![n - nu]) ? CavityWeight : acrossV < 1.0 && thinV![n - nu] ? acrossV : 1.0; }
-                    if (j < nv - 1) { hk[count] = h[n + nu]; wk[count++] = (inside && inBody[n + nu]) || (away && outside![n + nu]) ? CavityWeight : acrossV < 1.0 && thinV![n + nu] ? acrossV : 1.0; }
+                    if (i > 0) { hk[count] = h[n - 1]; wk[count++] = (inside && inBody[n - 1]) || (away && outside![n - 1]) ? CavityWeight : 1.0; }
+                    if (i < nu - 1) { hk[count] = h[n + 1]; wk[count++] = (inside && inBody[n + 1]) || (away && outside![n + 1]) ? CavityWeight : 1.0; }
+                    if (j > 0) { hk[count] = h[n - nu]; wk[count++] = (inside && inBody[n - nu]) || (away && outside![n - nu]) ? CavityWeight : 1.0; }
+                    if (j < nv - 1) { hk[count] = h[n + nu]; wk[count++] = (inside && inBody[n + nu]) || (away && outside![n + nu]) ? CavityWeight : 1.0; }
 
                     // A slope asked for moves where each spring rests: at the neighbour's height plus
                     // the rise the slope makes between the two, and not at the neighbour's height.
