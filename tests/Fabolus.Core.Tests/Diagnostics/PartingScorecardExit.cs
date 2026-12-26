@@ -12,9 +12,11 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// inside the half's own material is what a person feels: 90° is a square shoulder, 20° is a blade.
 /// The two halves' angles at one place add to a half turn where the outer face is smooth, so a blade
 /// on one half is a blunt edge on the other, and a split has no blade only where the mating face
-/// leaves the mould nearly square to its outside. A thicker wall does not help: the angle is set by
-/// how the mating face lies against the outside where it meets it, and a wider wall is more of the
-/// same slant, so the blade is longer.
+/// leaves the mould nearly square to its outside. A thicker wall helps only where it gives the face
+/// room to come square before it gets there: the angle is set by how the mating face lies against
+/// the outside where it meets it. Where the pull is square to the way the mould was carried up, the
+/// edges under 60 degrees of a 2 mm wall are gone at 16 mm; where the pull leans, a wider wall is
+/// more of the same slant and the blades stay, shorter but still tens of millimetres long.
 /// </para>
 ///
 /// <para>

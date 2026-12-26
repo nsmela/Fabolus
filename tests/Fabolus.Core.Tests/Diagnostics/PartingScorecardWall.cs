@@ -264,8 +264,12 @@ public partial class PartingScorecard
     }
 
     /// <summary>
-    /// A rebuilt mould beside the saved one: volume, bounds, size of mesh, and how far the surface of
-    /// each lies from the other's, asked at every corner and the middle of every face.
+    /// A rebuilt mould beside the saved one: volume, bounds, size of mesh, how far the surface of
+    /// each lies from the other's, asked at every corner and the middle of every face, and the
+    /// separate parts each is made of. A mould whose cavity opens to the outside through its channels
+    /// is one part. A second part is either a stray bit, which would come out of every split as a
+    /// speck, or the cavity closed inside the mould: the channels are the ones the fixture was saved
+    /// with, and a top thicker than they are long leaves them short of the outside.
     /// </summary>
     private Dictionary<string, object?> AgainstSaved(IMesh saved, IMesh rebuilt)
     {
@@ -282,8 +286,31 @@ public partial class PartingScorecard
             return (distances.Average(), distances[(int)(0.99 * (distances.Length - 1))], distances[^1]);
         }
 
+        // The parts a mesh falls into, biggest first.
+        List<Dictionary<string, object?>> Parts(IMesh mesh)
+        {
+            var parts = _engine.Evaluators.SeparateComponents(mesh);
+            if (parts.IsFailure) return [];
+
+            return parts.Value.OrderByDescending(part => Math.Abs(PartingPieces.Volume(part))).Select(part =>
+            {
+                var (min, max) = BoundsOf(part);
+                return new Dictionary<string, object?>
+                {
+                    ["volumeMm3"] = R(PartingPieces.Volume(part)),
+                    ["meanThicknessMm"] = R(PartingPieces.MeanThickness(part)),
+                    ["speck"] = PartingPieces.IsSpeck(part),
+                    ["triangles"] = part.Triangles.Length / 3,
+                    ["boundsMin"] = Corner(min),
+                    ["boundsMax"] = Corner(max),
+                };
+            }).ToList();
+        }
+
         var (savedMin, savedMax) = BoundsOf(saved);
         var (rebuiltMin, rebuiltMax) = BoundsOf(rebuilt);
+        var savedParts = Parts(saved);
+        var rebuiltParts = Parts(rebuilt);
         double savedVolume = PartingPieces.Volume(saved), rebuiltVolume = PartingPieces.Volume(rebuilt);
         var onto = Off(rebuilt, saved);
         var back = Off(saved, rebuilt);
@@ -311,6 +338,10 @@ public partial class PartingScorecard
             ["savedOffRebuiltMeanMm"] = R(back.Mean),
             ["savedOffRebuiltP99Mm"] = R(back.P99),
             ["savedOffRebuiltMaxMm"] = R(back.Max),
+            ["savedParts"] = savedParts.Count,
+            ["rebuiltParts"] = rebuiltParts.Count,
+            ["savedPartsBeyondTheFirst"] = savedParts.Skip(1).ToList(),
+            ["rebuiltPartsBeyondTheFirst"] = rebuiltParts.Skip(1).ToList(),
         };
     }
 }

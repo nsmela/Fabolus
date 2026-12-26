@@ -67,25 +67,27 @@ A cell shows one number where nothing moved. ▼ is better, ▲ is worse.
 ## Quality
 
 Two halves are given as their worse one, except the thin area, which is the two added. A change under a
-twentieth of the figure, or under 0.005, is left as noise. Land is the one column where more is better.
+twentieth of the figure, or under 0.005, is left as noise. More is better for the land, the thinnest section,
+the tipping angle, the sharpest angle of a knife edge and the thin end; less is better for
+everything else.
 
-| body | sweep | quality | mould wall / base mm | land p10 mm | land median mm | % of line with land under 2 mm | line wobble RMS mm | sharp turns per 100 mm | zigzag ° per 100 mm | as cut: wobble RMS mm | off the traced max mm | lip under 30° % of edge | face p99 mm | roughest patch mm | under 1 mm by the cut mm² | under 2 mm by the cut mm² | overshoot mm | off flat face − line mm | face bend ° over 10 mm |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| chin | Loft | narrow land, noisy line, sharp lip, rough, thin flap | 2 / 2 | 2.85 | 4.91 | 1.4 | 0.25 | 5.13 | 151 | 0.27 | 2.93 | 15.7 | 0.1 | 0.17 | 1590 | 2842 | 0 | -1.6 | 11 |
-| chin | Field | narrow land, noisy line, sharp lip, rough, thin flap | 2 / 2 | 3.39 | 5.67 | 0 | 0.25 | 5.13 | 151 | 0.26 | 2.05 | 23.6 | 0.15 | 0.17 | 2082 | 3684 | 1.7 | -0.58 | 13.7 |
-| ear | Loft | narrow land, noisy line, thin flap | 2 / 2 | 2.15 | 4.37 | 6.9 | 0.25 | 6.54 | 310 | 0.27 | 0.5 | 0 | 0.09 | 0.11 | 88.9 | 243 | 0.1 | 0.17 | 3 |
-| ear | Field | narrow land, noisy line, rough, thin flap | 2 / 2 | 2.16 | 4.37 | 6.5 | 0.25 | 6.54 | 310 | 0.27 | 0.5 | 0 | 0.1 | 0.16 | 93 | 275 | 0.5 | 0.07 | 3.6 |
-| eye | Loft | narrow land, noisy line, rough, thin flap | 2 / 2 | 2.37 | 5.28 | 5.1 | 0.3 | 7.42 | 196 | 0.35 | 2.42 | 5.4 | 0.11 | 0.1 | 216 | 431 | 0.1 | -0.08 | 13.8 |
-| eye | Field | narrow land, noisy line, rough, thin flap | 2 / 2 | 2.39 | 5.52 | 4.6 | 0.3 | 7.42 | 196 | 0.32 | 1.33 | 3.4 | 0.13 | 0.16 | 243 | 506 | 0 | -0.57 | 14.3 |
-| larynx_large | Loft | - | 2 / 2 | - | - | - | 0.3 | 7.72 | 289 | - | - | - | - | - | - | - | - | - | - |
-| larynx_large | Field | narrow land, noisy line, off the line, rough, thin flap, curved | 2 / 2 | 3.15 | 9.18 | 0.3 | 0.3 | 7.72 | 289 | 0.33 | 6.46 | 3.8 | 0.17 | 0.32 | 1814 | 4191 | 0.9 | 1.74 | 17.1 |
-| larynx_small | Loft | narrow land, noisy line, off the line, rough, thin flap | 2 / 2 | 3.08 | 9.03 | 0 | 0.32 | 10.2 | 338 | 0.3 | 6.93 | 2.3 | 0.14 | 0.21 | 412 | 701 | 0 | -1.84 | 11.6 |
-| larynx_small | Field | narrow land, noisy line, rough, thin flap | 2 / 2 | 2.97 | 7.78 | 0 | 0.32 | 10.2 | 338 | 0.3 | 2.89 | 5.1 | 0.17 | 0.28 | 392 | 1154 | 1.7 | -1.64 | 13.5 |
-| nose | Loft | narrow land, noisy line | 2 / 2 | 1.91 | 2.55 | 23.7 | 0.25 | 7.08 | 171 | 0.23 | 0.25 | 0 | 0.07 | 0.05 | 20.5 | 72.3 | 0.1 | -0.94 | 12.8 |
-| nose | Field | narrow land, noisy line, rough, thin flap | 2 / 2 | 2.02 | 2.56 | 8.3 | 0.25 | 7.08 | 171 | 0.24 | 0.64 | 0 | 0.11 | 0.15 | 44.7 | 112 | 0 | -1.11 | 13.4 |
-| scalp | Loft | narrow land, sharp lip, thin flap | 2 / 2 | 2.87 | 6.44 | 0 | 0.12 | 0.8 | 41.1 | 0.16 | 2.37 | 25 | 0.03 | 0.11 | 1407 | 2096 | 0.1 | -4.22 | 5.2 |
-| scalp | Field | narrow land, rough, thin flap | 2 / 2 | 2.77 | 6.48 | 0 | 0.12 | 0.8 | 41.1 | 0.13 | 1.29 | 1.3 | 0.12 | 0.15 | 749 | 1494 | 1.3 | -4.34 | 8.5 |
-| test_bolus_standard | Loft | narrow land, thin flap | 2 / 2 | 3.13 | 9.06 | 1.2 | 0.18 | 4.1 | 212 | 0.16 | 0.23 | 0 | 0.03 | 0.03 | 92.6 | 276 | 0.1 | -0.8 | 5.4 |
-| test_bolus_standard | Field | narrow land, thin flap | 2 / 2 | 3.16 | 9.07 | 1 | 0.18 | 4.1 | 212 | 0.16 | 0.43 | 0.6 | 0.04 | 0.1 | 74.7 | 268 | 0.2 | -1.17 | 4.2 |
+| body | sweep | quality | mould wall / base mm (wall as % of the mould's longest side) | thinnest section, % of the half's longest side | thinnest section mm | tips at ° | height ÷ narrowest footprint | land p10 mm | land median mm | % of line with land under 2 mm | line wobble RMS mm | sharp turns per 100 mm | zigzag ° per 100 mm | as cut: wobble RMS mm | off the traced max mm | lip under 30° % of edge | face p99 mm | roughest patch mm | under 1 mm by the cut mm² | under 2 mm by the cut mm² | holes | knife edge: sharpest ° | under 60° mm, both halves | under 45° mm, both halves | thin end, of the wall | overshoot mm | off flat face − line mm | face bend ° over 10 mm |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| chin | Loft | thin for its size, narrow land, noisy line, sharp lip, rough, thin flap, knife edge, thin end, curved line | 2 / 2 (2.1%) | 1.08 | 1.02 | 26.9 | 2.07 | 2.85 | 4.91 | 1.4 | 0.25 | 5.13 | 151 | 0.28 | 2.93 | 18 | 0.1 | 0.17 | 1591 | 2842 | 0 | 12.6 | 228 | 149 | 0 | 0.1 | -1.6 | 11.1 |
+| chin | Field | thin for its size, narrow land, noisy line, sharp lip, rough, thin flap, hole, knife edge, thin end, curved line | 2 / 2 (2.1%) | 0.85 | 0.8 | 26.9 | 2.07 | 3.39 | 5.67 | 0 | 0.25 | 5.13 | 151 | 0.26 | 2.07 | 25.6 | 0.15 | 0.17 | 2084 | 3685 | 2 | 1.4 | 279 | 214 | 0 | 1.7 | -0.58 | 13.7 |
+| ear | Loft | thin for its size, narrow land, would tip, noisy line, thin flap, knife edge, thin end | 2 / 2 (2.4%) | 2.4 | 2 | 7.4 | 6.76 | 2.15 | 4.38 | 6.9 | 0.25 | 6.54 | 310 | 0.27 | 0.49 | 0 | 0.09 | 0.11 | 88.9 | 243 | 0 | 29.2 | 48.1 | 34.5 | 0 | 0.1 | 0.17 | 3 |
+| ear | Field | thin for its size, narrow land, would tip, noisy line, rough, thin flap, knife edge, thin end | 2 / 2 (2.4%) | 2.39 | 2 | 7.4 | 6.94 | 2.16 | 4.37 | 6.5 | 0.25 | 6.54 | 310 | 0.27 | 0.5 | 0 | 0.1 | 0.16 | 93 | 275 | 0 | 30.5 | 45.1 | 41.6 | 0 | 0.5 | 0.07 | 3.6 |
+| eye | Loft | thin for its size, narrow land, would tip, noisy line, rough, thin flap, knife edge, thin end | 2 / 2 (3.2%) | 2.66 | 1.66 | 9 | 4.83 | 2.37 | 5.29 | 5.1 | 0.3 | 7.42 | 196 | 0.35 | 2.28 | 6 | 0.11 | 0.1 | 216 | 431 | 0 | 38.5 | 59.7 | 20.8 | 0 | 0.1 | -0.08 | 13.8 |
+| eye | Field | thin for its size, narrow land, would tip, noisy line, rough, thin flap, knife edge, thin end | 2 / 2 (3.2%) | 2.03 | 1.27 | 5.8 | 6.47 | 2.39 | 5.52 | 4.6 | 0.3 | 7.42 | 196 | 0.32 | 1.33 | 3.4 | 0.13 | 0.16 | 243 | 506 | 0 | 21.3 | 37.1 | 21 | 0 | 0 | -0.57 | 14.3 |
+| larynx_large | Loft | - | 2 / 2 (0.9%) | - | - | - | - | - | - | - | 0.3 | 7.72 | 289 | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| larynx_large | Field | thin for its size, narrow land, noisy line, off the line, rough, thin flap, knife edge, thin end, curved line, curved face | 2 / 2 (0.9%) | 1 | 2.34 | 32.6 | 1.66 | 3.15 | 9.18 | 0.3 | 0.3 | 7.72 | 289 | 0.34 | 6.44 | 4.5 | 0.17 | 0.32 | 1815 | 4192 | 0 | 18.7 | 272 | 177 | 0 | 0.9 | 1.74 | 17.2 |
+| larynx_small | Loft | thin for its size, narrow land, noisy line, off the line, rough, thin flap, knife edge, thin end, curved line | 2 / 2 (2.1%) | 2.51 | 2.39 | 16.7 | 3.39 | 3.08 | 9.03 | 0 | 0.32 | 10.2 | 338 | 0.3 | 6.92 | 2.8 | 0.14 | 0.21 | 413 | 701 | 0 | 16.7 | 81.3 | 28.7 | 0 | 0 | -1.84 | 11.7 |
+| larynx_small | Field | thin for its size, narrow land, noisy line, rough, thin flap, knife edge, thin end, curved line | 2 / 2 (2.1%) | 2.36 | 2.24 | 16.6 | 3.54 | 2.97 | 7.78 | 0 | 0.32 | 10.2 | 338 | 0.3 | 2.89 | 5.6 | 0.17 | 0.28 | 392 | 1154 | 0 | 20 | 67.8 | 21.7 | 0 | 1.7 | -1.64 | 13.5 |
+| nose | Loft | thin for its size, narrow land, would tip, noisy line, knife edge, thin end | 2 / 2 (3.6%) | 3.44 | 1.93 | 2.1 | 5.53 | 1.91 | 2.53 | 23.7 | 0.25 | 7.08 | 171 | 0.24 | 0.25 | 0 | 0.07 | 0.05 | 20.5 | 72.3 | 0 | 42.1 | 14 | 3.5 | 0.16 | 0.1 | -0.94 | 12.8 |
+| nose | Field | thin for its size, narrow land, would tip, noisy line, rough, thin flap, knife edge, thin end | 2 / 2 (3.6%) | 3.41 | 1.91 | 2.6 | 5.43 | 2.02 | 2.57 | 8.3 | 0.25 | 7.08 | 171 | 0.24 | 0.64 | 0 | 0.11 | 0.15 | 44.7 | 112 | 0 | 44.3 | 22.1 | 1.6 | 0.53 | 0 | -1.11 | 13.5 |
+| scalp | Loft | thin for its size, narrow land, sharp lip, thin flap, knife edge, thin end, curved line | 2 / 2 (1.3%) | 1.27 | 1.96 | 14.4 | 2.77 | 2.87 | 6.4 | 0 | 0.12 | 0.8 | 41.1 | 0.16 | 2.37 | 28 | 0.03 | 0.11 | 1409 | 2099 | 0 | 47.9 | 137 | 0 | 0 | 0.1 | -4.21 | 5.3 |
+| scalp | Field | thin for its size, narrow land, rough, thin flap, hole, knife edge, thin end, curved line | 2 / 2 (1.3%) | 1.28 | 1.97 | 13.9 | 2.71 | 2.77 | 6.48 | 0 | 0.12 | 0.8 | 41.1 | 0.13 | 1.36 | 1.3 | 0.12 | 0.15 | 750 | 1495 | 1 | 9 | 121 | 17 | 0 | 1.3 | -4.34 | 8.5 |
+| test_bolus_standard | Loft | thin for its size, narrow land, would tip, thin flap, knife edge, thin end | 2 / 2 (1.4%) | 1.6 | 2.23 | 3.8 | 7.99 | 3.13 | 9.06 | 1.2 | 0.18 | 4.1 | 212 | 0.16 | 0.23 | 0 | 0.03 | 0.03 | 92.6 | 276 | 0 | 36 | 48.3 | 6.1 | 0 | 0.1 | -0.8 | 5.4 |
+| test_bolus_standard | Field | thin for its size, narrow land, would tip, thin flap, knife edge, thin end | 2 / 2 (1.4%) | 1.61 | 2.23 | 2.9 | 8.78 | 3.17 | 9.07 | 1 | 0.18 | 4.1 | 212 | 0.16 | 0.43 | 0.7 | 0.04 | 0.1 | 74.7 | 268 | 0 | 44 | 33.8 | 10.7 | 0 | 0.2 | -1.17 | 4.2 |
 
 Quality: 0 cell(s) better, 0 worse.

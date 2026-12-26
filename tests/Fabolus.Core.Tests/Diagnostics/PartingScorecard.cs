@@ -925,6 +925,19 @@ public partial class PartingScorecard
             ["previewPath"] = firstComponents == 1
                 ? "returns the uncut mould as both halves"
                 : specksFirst > 0 ? "returns, specks kept in the second half" : "returns",
+            // The specks themselves, so that whoever has to be rid of one can find it.
+            ["specks"] = components.Where(PartingPieces.IsSpeck).Select(speck =>
+            {
+                var (min, max) = BoundsOf(speck);
+                return new Dictionary<string, object?>
+                {
+                    ["volumeMm3"] = R(PartingPieces.Volume(speck)),
+                    ["meanThicknessMm"] = R(PartingPieces.MeanThickness(speck)),
+                    ["triangles"] = speck.Triangles.Length / 3,
+                    ["boundsMin"] = new[] { R(min.X), R(min.Y), R(min.Z) },
+                    ["boundsMax"] = new[] { R(max.X), R(max.Y), R(max.Z) },
+                };
+            }).ToList(),
         };
 
         result["volume"] = new Dictionary<string, object?>
