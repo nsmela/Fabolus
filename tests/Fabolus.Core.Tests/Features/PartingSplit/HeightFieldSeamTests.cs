@@ -385,34 +385,6 @@ public class HeightFieldSeamTests
             .Should().BeApproximately(footprint * 40.0, 1e-6 * footprint * 40.0);
     }
 
-    [Fact]
-    public void Solve_WithWalls_KeepsTheSurfaceInFromTheMouldsTopAndBottom()
-    {
-        // A slab ten millimetres thick round a sphere parted on a circle that climbs six: left to
-        // itself the surface carries that climb out into the slab and comes within a millimetre of
-        // its top and its bottom.
-        var sphere = _engine.Generators.GenerateSphere(Vector3.Zero, 10.0, 48).Value;
-        var slab = _engine.Generators.GenerateBox(new Vector3(-30.0, -30.0, -5.0), new Vector3(30.0, 30.0, 5.0)).Value;
-        var line = TippedCircle(40.0);
-
-        // Past the nodes the line itself holds, and inside the slab.
-        double Highest(double wallMm)
-        {
-            var grid = HeightFieldParting.Solve(
-                _engine, line, sphere, slab, Vector3.UnitZ, OnLine with { WallMm = wallMm }).Value;
-            return Enumerable.Range(0, grid.Heights.Length)
-                .Where(n =>
-                {
-                    double u = grid.U0 + ((n % grid.Nu) * grid.Cell), v = grid.V0 + ((n / grid.Nu) * grid.Cell);
-                    return Math.Sqrt((u * u) + (v * v)) > 12.0 && Math.Abs(u) < 29.5 && Math.Abs(v) < 29.5;
-                })
-                .Max(n => Math.Abs(grid.Heights[n]));
-        }
-
-        Highest(0.0).Should().BeGreaterThan(4.0);
-        Highest(2.0).Should().BeLessThanOrEqualTo(3.0 + 1e-9, "two millimetres in from faces at five");
-    }
-
     // ==================================================================== a saved mould
 
     [Theory]

@@ -61,14 +61,25 @@ public sealed record HeightFieldOptions
     public bool OnLine { get; init; }
 
     /// <summary>
-    /// How steeply, in degrees from level, the surface may leave the line in order to leave the body
-    /// square to its skin. Zero leaves level, whatever the skin does. Only read with <see cref="OnLine"/>.
+    /// The most, in degrees from level, that the surface may be tilted where it leaves the line. Zero
+    /// asks for no tilt, whatever the skin does. Only read with <see cref="OnLine"/>.
     ///
     /// <para>
-    /// A face that leaves level beside a wall that leans meets that wall at a knife edge on one half,
-    /// and under an overhang it runs along the skin with a film of mould between them. Leaving along
-    /// the skin's normal gives both halves a square edge. This is the most the surface is tilted for
-    /// it; a lean past it is met as far as this and no further.
+    /// A face that leaves the line the way it runs, beside a skin that lies nearly level across the
+    /// line, leaves the half on that side a feather edge against its cavity. The surface is asked to
+    /// leave the line at the slope that makes that edge seventy-five degrees: fifteen short of square
+    /// to the skin, since such an edge is as sound as a square one and every degree of tilt is height
+    /// one half gives up beside the line. Where the plane the surface runs along has that slope
+    /// already, or more, nothing is asked; where the skin would take more than this, it is met as far
+    /// as this and no further.
+    /// </para>
+    ///
+    /// <para>
+    /// And it is asked only where there is mould to tilt into. Along a stretch of the line with less
+    /// than four millimetres of the mould round it - to the mould's edge across the axis, to its top
+    /// or to its bottom along the axis - nothing is asked, and from there to ten it is asked in part
+    /// (<see cref="HeightFieldSeam.LeastRoomMm"/>). In a mould with a wall of two millimetres that
+    /// leaves the slope asked only where the line runs well inside the body's outline.
     /// </para>
     /// </summary>
     public double LaunchDeg { get; init; }
@@ -77,12 +88,19 @@ public sealed record HeightFieldOptions
     public double LaunchReachMm { get; init; }
 
     /// <summary>
-    /// The least mould, in mm, kept between the surface and the mould's own top and bottom, wherever the
-    /// mould is thick enough to keep it on both sides; where it is not, the surface takes the middle.
-    /// Zero leaves the surface free to come out through the top or the bottom at any angle, which
-    /// leaves the half on that side a feather edge. Needs the mould.
+    /// The length, in mm, over which what the surface rose or fell by beside the line is given back
+    /// past <see cref="LaunchReachMm"/>, or zero to keep it.
+    ///
+    /// <para>
+    /// A surface tilted beside the line and then left to itself keeps the height it gained all the way
+    /// to the mould's outside: the tilt is paid for by one half's thin end, and it moves the face at
+    /// every channel it used to pass through the middle of. With this set the surface is the one it
+    /// would have been with no slope asked, tilted beside the line and held to itself from there on by
+    /// a spring that lets the difference die away over this length. Away from the line nothing has
+    /// moved.
+    /// </para>
     /// </summary>
-    public double WallMm { get; init; }
+    public double LaunchBackMm { get; init; }
 
     /// <summary>
     /// Whether the surface is shaped by the mould it cuts, so that it meets the mould's outer faces
@@ -210,6 +228,17 @@ public sealed class HeightFieldLimits
     public required double[] Bottom { get; init; }
 
     /// <summary>
+    /// Limits that take the place of <see cref="Top"/> and <see cref="Bottom"/> on the finest grid
+    /// alone, or null to use those there too. The coarser grids the solve starts from always use
+    /// <see cref="Top"/> and <see cref="Bottom"/>, which have the line laid into them and so say where
+    /// it is to a grid too coarse to be told any other way.
+    /// </summary>
+    public double[]? FinestTop { get; init; }
+
+    /// <summary>See <see cref="FinestTop"/>.</summary>
+    public double[]? FinestBottom { get; init; }
+
+    /// <summary>
     /// The slope the surface is asked to have at each node, as its rise per mm along U and along V, or
     /// null to ask for none. Asked, not required: the surface is the one whose slope differs least from
     /// this everywhere, which where nothing is asked is the membrane.
@@ -228,14 +257,11 @@ public sealed class HeightFieldLimits
     public double[]? LeanShare { get; init; }
 
     /// <summary>
-    /// A second pair of limits that gives way to the first: the surface keeps over
-    /// <see cref="WallLow"/> and under <see cref="WallHigh"/> wherever <see cref="Top"/> and
-    /// <see cref="Bottom"/> let it. Null for none.
+    /// How hard each node is held to the height it has with no slope asked, as the weight of a spring
+    /// to that height beside the node's springs to its neighbours, which weigh one; or null to hold
+    /// none. Nought beside the line, where the slope is asked. See <see cref="HeightFieldOptions.LaunchBackMm"/>.
     /// </summary>
-    public double[]? WallLow { get; init; }
-
-    /// <summary>See <see cref="WallLow"/>.</summary>
-    public double[]? WallHigh { get; init; }
+    public double[]? Back { get; init; }
 
     /// <summary>
     /// Where the line cuts the grid: four entries a node, for the links to its neighbours at lower U,
@@ -367,14 +393,29 @@ public static class HeightFieldParting
         double start = line.Loops.SelectMany(l => l).Average(p => p.Dot(layout.Axis));
         bool square = options.LeaveSquare && mould is { IsEmpty: false };
 
-        var limits = LimitsOf(layout, body, line, skins.Value, options.LineToleranceMm);
-        var seam = options.OnLine ? HeightFieldSeam.Prepare(line, body, skins.Value, layout, options) : null;
-        if (seam is not null) limits = seam.Hold(limits);
-        if (options.WallMm > 0.0 && mould is { IsEmpty: false })
-            limits = WithWalls(limits, layout, mould, options.WallMm, seam?.Ring);
-        if (square) limits = WithMould(limits, layout, mould!);
+        // The block the mould was cut from, and the slope the surface runs at along it: wanted before
+        // the line is laid in, since a slope asked at the line is asked against that one.
+        var over = square ? MouldOver.Of(mould!, layout) : null;
+        var carried = over is null ? null : CarriedAlong(mould!, layout.Axis, Outside(layout, over.Low, over.High, over.LowFace, over.HighFace));
+        var run = carried is { } block ? RunOf(block, layout.Axis) : Vector3.Zero;
+
+        var limits = LimitsOf(layout, body, line, skins.Value, options.LineToleranceMm, out var cells);
+        var seam = options.OnLine
+            ? HeightFieldSeam.Prepare(line, body, skins.Value, layout, options, run.Dot(layout.U), run.Dot(layout.V))
+            : null;
+        if (seam is not null)
+        {
+            var room = over is null
+                ? null
+                : new HeightFieldSeam.MouldRoom(
+                    FromTheEdge(layout.Nu, layout.Nv, over.Low, over.High, HeightFieldSeam.FullRoomMm / layout.Cell), over.Low, over.High);
+            limits = seam.Hold(limits, cells, room);
+        }
+
+        if (over is not null) limits = WithMould(limits, layout, over, run);
 
         var solved = Solve(layout, limits, options, start);
+
         return seam is null ? solved : seam.Mesh(solved);
     }
 
@@ -424,14 +465,15 @@ public static class HeightFieldParting
         IGeometryEngine engine, HeightFieldGrid layout, IMesh body, PartingLine line, double? lineToleranceMm = null)
     {
         var skins = Skins(engine, body, line, layout.Axis);
-        return skins.IsFailure ? skins.Error : LimitsOf(layout, body, line, skins.Value, lineToleranceMm);
+        return skins.IsFailure ? skins.Error : LimitsOf(layout, body, line, skins.Value, lineToleranceMm, out _);
     }
 
     private static HeightFieldLimits LimitsOf(
-        HeightFieldGrid layout, IMesh body, PartingLine line, byte[] skins, double? lineToleranceMm)
+        HeightFieldGrid layout, IMesh body, PartingLine line, byte[] skins, double? lineToleranceMm, out SkinCells cells)
     {
         var (top, bottom) = Limits(
-            body, line, skins, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv);
+            body, line, skins, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv,
+            out cells);
         if (lineToleranceMm is { } tolerance)
             HoldToLine(
                 line, layout.U, layout.V, layout.Axis, layout.U0, layout.V0, layout.Cell, layout.Nu, layout.Nv,
@@ -456,9 +498,24 @@ public static class HeightFieldParting
         // A surface that runs at a slope is the level one solved from a plane at that slope: every
         // height that goes in has the plane taken off it, and the answer has it put back.
         bool runs = limits.RunU != 0.0 || limits.RunV != 0.0;
-        var heights = Cascade(
-            layout.Nu, layout.Nv, runs ? FromThePlane(limits, layout) : limits, layout.Cell, slope, options.HoldLine,
-            Math.Max(options.InsideMm, 0.0), start);
+        var asked = runs ? FromThePlane(limits, layout) : limits;
+        double inside = Math.Max(options.InsideMm, 0.0);
+        double[] heights;
+        bool none = asked.LeanShare is { } share && !share.Any(part => part > 0.0);
+        if (!none && asked.Back is { } back && asked.LeanU is not null && asked.LeanV is not null)
+        {
+            // A slope asked and its rise to be given back: the surface as it is with none asked, and
+            // then that surface tilted beside the line and held to itself everywhere else.
+            var settled = Cascade(layout.Nu, layout.Nv, Unasked(asked), layout.Cell, slope, options.HoldLine, inside, start);
+            heights = Tilted(layout.Nu, layout.Nv, asked, settled, back, layout.Cell, slope, options.HoldLine, inside);
+        }
+        else
+        {
+            // Nothing asked anywhere, as when the mould's edge is too near the line all the way round,
+            // is the surface with no slope asked.
+            heights = Cascade(layout.Nu, layout.Nv, none ? Unasked(asked) : asked, layout.Cell, slope, options.HoldLine, inside, start);
+        }
+
         if (runs)
             for (int j = 0; j < layout.Nv; j++)
                 for (int i = 0; i < layout.Nu; i++)
@@ -469,6 +526,41 @@ public static class HeightFieldParting
             Axis = layout.Axis, U = layout.U, V = layout.V, U0 = layout.U0, V0 = layout.V0,
             Cell = layout.Cell, Nu = layout.Nu, Nv = layout.Nv, Heights = heights,
         };
+    }
+
+    /// <summary>The limits with no slope asked at the line, and so with the nodes beside the line read as the grid reads them.</summary>
+    private static HeightFieldLimits Unasked(HeightFieldLimits limits) => new()
+    {
+        Top = limits.Top, Bottom = limits.Bottom,
+        CutLength = limits.CutLength, CutHeight = limits.CutHeight,
+        MouldLow = limits.MouldLow, MouldHigh = limits.MouldHigh, RunU = limits.RunU, RunV = limits.RunV,
+    };
+
+    /// <summary>
+    /// The sweeps <see cref="Tilted"/> is given. What a slope asked beside the line changes dies away
+    /// within a few lengths of <see cref="HeightFieldOptions.LaunchBackMm"/>, and a sweep carries a
+    /// change a cell: on the measured moulds the halves are the same after forty sweeps, after a
+    /// hundred and after eight hundred, and eight hundred take as long as the solve before them.
+    /// </summary>
+    private const int TiltSweeps = 100;
+
+    /// <summary>
+    /// A settled surface with a slope asked of it beside the line: solved again on the finest grid from
+    /// where it lies, every node held to the height it had by a spring of the weight
+    /// <paramref name="back"/> gives it. The difference the slope makes dies away from the line over a
+    /// few cells, so there is nothing for a coarser grid to do and little for this one.
+    /// </summary>
+    private static double[] Tilted(
+        int nu, int nv, HeightFieldLimits limits, double[] settled, double[] back, double cell, double slope, bool held, double inside)
+    {
+        var level = Coarsen(nu, nv, limits, 1, inside);
+        for (int n = 0; n < level.H.Length; n++)
+            level.H[n] = Math.Clamp(settled[n], level.Low[n], level.High[n]);
+
+        level.Anchor = settled;
+        level.AnchorWeight = back;
+        Relax(level, cell, slope, held, TiltSweeps);
+        return level.H;
     }
 
     /// <summary>The height of the plane a surface runs along (<see cref="HeightFieldLimits.RunU"/>) at a place on the grid, measured in cells; nought at the grid's middle.</summary>
@@ -521,9 +613,9 @@ public static class HeightFieldParting
         return new HeightFieldLimits
         {
             Top = Heights(limits.Top)!, Bottom = Heights(limits.Bottom)!,
+            FinestTop = Heights(limits.FinestTop), FinestBottom = Heights(limits.FinestBottom),
             LeanU = Slopes(limits.LeanU, limits.RunU), LeanV = Slopes(limits.LeanV, limits.RunV),
-            LeanShare = limits.LeanShare,
-            WallLow = Heights(limits.WallLow), WallHigh = Heights(limits.WallHigh),
+            LeanShare = limits.LeanShare, Back = limits.Back,
             CutLength = limits.CutLength, CutHeight = cut,
             MouldLow = Heights(limits.MouldLow), MouldHigh = Heights(limits.MouldHigh),
         };
@@ -551,20 +643,34 @@ public static class HeightFieldParting
     /// <summary>The direction a mould was carried along to make it, as a surface over the grid's axis finds it - see the overload that is given the mould's outside.</summary>
     internal static Vector3? CarriedAlong(IMesh mould, HeightFieldGrid layout)
     {
-        int count = layout.Nu * layout.Nv;
-        var high = new double[count];
-        var low = new double[count];
-        var highFace = new int[count];
-        var lowFace = new int[count];
-        Array.Fill(high, double.NegativeInfinity);
-        Array.Fill(low, double.PositiveInfinity);
-        HeightFieldSeam.OverNodes(mould, layout, (face, node, z) =>
-        {
-            if (z > high[node]) { high[node] = z; highFace[node] = face; }
-            if (z < low[node]) { low[node] = z; lowFace[node] = face; }
-        });
+        var over = MouldOver.Of(mould, layout);
+        return CarriedAlong(mould, layout.Axis, Outside(layout, over.Low, over.High, over.LowFace, over.HighFace));
+    }
 
-        return CarriedAlong(mould, layout.Axis, Outside(layout, low, high, lowFace, highFace));
+    /// <summary>
+    /// The mould as the grid sees it along the axis: over each node its lowest and highest heights,
+    /// and the face each belongs to. A node with none of the mould over it has its lowest above its
+    /// highest.
+    /// </summary>
+    private sealed record MouldOver(double[] Low, double[] High, int[] LowFace, int[] HighFace)
+    {
+        public static MouldOver Of(IMesh mould, HeightFieldGrid layout)
+        {
+            int count = layout.Nu * layout.Nv;
+            var high = new double[count];
+            var low = new double[count];
+            var highFace = new int[count];
+            var lowFace = new int[count];
+            Array.Fill(high, double.NegativeInfinity);
+            Array.Fill(low, double.PositiveInfinity);
+            HeightFieldSeam.OverNodes(mould, layout, (face, node, z) =>
+            {
+                if (z > high[node]) { high[node] = z; highFace[node] = face; }
+                if (z < low[node]) { low[node] = z; lowFace[node] = face; }
+            });
+
+            return new MouldOver(low, high, lowFace, highFace);
+        }
     }
 
     /// <summary>
@@ -648,86 +754,58 @@ public static class HeightFieldParting
     }
 
     /// <summary>
-    /// The limits with the mould's own top and bottom added as walls to keep clear of: at every node
-    /// the mould stands over, <paramref name="wallMm"/> in from each, or the middle where the mould is
-    /// thinner than twice that. A node the line holds is left alone.
-    ///
-    /// <para>
-    /// It is what brings the surface out through the mould's side. A mating face that comes out through
-    /// the top or the bottom leaves the half on that side tapering to nothing along the whole of that
-    /// edge, and a half that is thinner than this anywhere else is thin because the mould was.
-    /// </para>
-    /// </summary>
-    private static HeightFieldLimits WithWalls(
-        HeightFieldLimits limits, HeightFieldGrid layout, IMesh mould, double wallMm, bool[]? held)
-    {
-        int count = layout.Nu * layout.Nv;
-        var highest = new double[count];
-        var lowest = new double[count];
-        Array.Fill(highest, double.NegativeInfinity);
-        Array.Fill(lowest, double.PositiveInfinity);
-        HeightFieldSeam.OverNodes(mould, layout, (_, node, z) =>
-        {
-            if (z > highest[node]) highest[node] = z;
-            if (z < lowest[node]) lowest[node] = z;
-        });
-
-        var low = new double[count];
-        var high = new double[count];
-        for (int n = 0; n < count; n++)
-        {
-            if (lowest[n] > highest[n] || held is not null && held[n])
-            {
-                low[n] = double.NegativeInfinity;
-                high[n] = double.PositiveInfinity;
-                continue;
-            }
-
-            double keep = Math.Min(wallMm, 0.5 * (highest[n] - lowest[n]));
-            low[n] = lowest[n] + keep;
-            high[n] = highest[n] - keep;
-        }
-
-        return new HeightFieldLimits
-        {
-            Top = limits.Top, Bottom = limits.Bottom, LeanU = limits.LeanU, LeanV = limits.LeanV,
-            LeanShare = limits.LeanShare,
-            CutLength = limits.CutLength, CutHeight = limits.CutHeight, WallLow = low, WallHigh = high,
-        };
-    }
-
-    /// <summary>
     /// The limits with the mould in them: where it starts and ends over each node, and the slope the
     /// surface runs at where nothing bends it, which is the lie of the block the mould was cut from
     /// (<see cref="RunOf"/>). See <see cref="HeightFieldOptions.LeaveSquare"/>.
     /// </summary>
-    private static HeightFieldLimits WithMould(HeightFieldLimits limits, HeightFieldGrid layout, IMesh mould)
+    private static HeightFieldLimits WithMould(HeightFieldLimits limits, HeightFieldGrid layout, MouldOver over, Vector3 run) => new()
     {
-        int count = layout.Nu * layout.Nv;
-        var high = new double[count];
-        var low = new double[count];
-        var highFace = new int[count];
-        var lowFace = new int[count];
-        Array.Fill(high, double.NegativeInfinity);
-        Array.Fill(low, double.PositiveInfinity);
-        HeightFieldSeam.OverNodes(mould, layout, (face, node, z) =>
-        {
-            if (z > high[node]) { high[node] = z; highFace[node] = face; }
-            if (z < low[node]) { low[node] = z; lowFace[node] = face; }
-        });
+        Top = limits.Top, Bottom = limits.Bottom, FinestTop = limits.FinestTop, FinestBottom = limits.FinestBottom,
+        LeanU = limits.LeanU, LeanV = limits.LeanV, LeanShare = limits.LeanShare, Back = limits.Back,
+        CutLength = limits.CutLength, CutHeight = limits.CutHeight,
+        MouldLow = over.Low, MouldHigh = over.High, RunU = run.Dot(layout.U), RunV = run.Dot(layout.V),
+    };
 
-        var run = Vector3.Zero;
-        if (CarriedAlong(mould, layout.Axis, Outside(layout, low, high, lowFace, highFace)) is { } carried)
-            run = RunOf(carried, layout.Axis);
+    /// <summary>
+    /// How far each node is from the nearest node with none of the mould over it, in cells across the
+    /// grid, counted no further than <paramref name="most"/>.
+    /// </summary>
+    internal static double[] FromTheEdge(int nu, int nv, double[] low, double[] high, double most)
+    {
+        const double diagonal = 1.4142135623730951;
+        var away = new double[nu * nv];
+        for (int n = 0; n < away.Length; n++) away[n] = low[n] > high[n] ? 0.0 : most;
 
-        return new HeightFieldLimits
+        void Nearer(int n, int i, int j, double step)
         {
-            Top = limits.Top, Bottom = limits.Bottom, LeanU = limits.LeanU, LeanV = limits.LeanV,
-            LeanShare = limits.LeanShare,
-            CutLength = limits.CutLength, CutHeight = limits.CutHeight,
-            WallLow = limits.WallLow, WallHigh = limits.WallHigh,
-            MouldLow = low, MouldHigh = high, RunU = run.Dot(layout.U), RunV = run.Dot(layout.V),
-        };
+            if (i < 0 || j < 0 || i >= nu || j >= nv) return;
+            double by = away[(j * nu) + i] + step;
+            if (by < away[n]) away[n] = by;
+        }
+
+        for (int j = 0; j < nv; j++)
+            for (int i = 0; i < nu; i++)
+            {
+                int n = (j * nu) + i;
+                if (away[n] <= 0.0) continue;
+                Nearer(n, i - 1, j, 1.0);
+                Nearer(n, i, j - 1, 1.0);
+                Nearer(n, i - 1, j - 1, diagonal);
+                Nearer(n, i + 1, j - 1, diagonal);
+            }
+
+        for (int j = nv - 1; j >= 0; j--)
+            for (int i = nu - 1; i >= 0; i--)
+            {
+                int n = (j * nu) + i;
+                if (away[n] <= 0.0) continue;
+                Nearer(n, i + 1, j, 1.0);
+                Nearer(n, i, j + 1, 1.0);
+                Nearer(n, i + 1, j + 1, diagonal);
+                Nearer(n, i - 1, j + 1, diagonal);
+            }
+
+        return away;
     }
 
     private static int RoundUp(int value, int multiple) => ((Math.Max(value, 1) + multiple - 1) / multiple) * multiple;
@@ -901,7 +979,7 @@ public static class HeightFieldParting
     /// </summary>
     private static (double[] Top, double[] Bottom) Limits(
         IMesh body, PartingLine line, byte[] skin, Vector3 u, Vector3 v, Vector3 axis,
-        double u0, double v0, double cell, int nu, int nv)
+        double u0, double v0, double cell, int nu, int nv, out SkinCells cells)
     {
         int cu = nu - 1, cv = nv - 1;
         var cellTop = new double[cu * cv];
@@ -959,6 +1037,9 @@ public static class HeightFieldParting
                 }
         }
 
+        // The skins as they are, before the line is laid into them.
+        cells = new SkinCells((double[])cellTop.Clone(), (double[])cellBottom.Clone());
+
         foreach (var loop in line.Loops)
             for (int k = 0; k < loop.Count; k++)
             {
@@ -998,6 +1079,12 @@ public static class HeightFieldParting
 
         return (top, bottom);
     }
+
+    /// <summary>
+    /// The lowest the upper skin comes and the highest the lower skin reaches within each cell of the
+    /// grid, one entry a cell and one fewer cells than nodes each way; infinite where there is none.
+    /// </summary>
+    internal sealed record SkinCells(double[] Top, double[] Bottom);
 
     /// <summary>How far apart along the line, in cells of its footprint, two stretches are before they count as two.</summary>
     private const double OneStretchCells = 4.0;
@@ -1181,6 +1268,10 @@ public static class HeightFieldParting
         public double[]? CutHeight { get; init; }
         public double[]? MouldLow { get; init; }
         public double[]? MouldHigh { get; init; }
+
+        /// <summary>The height each node is held to by a spring of its own, and the spring's weight; null to hold none.</summary>
+        public double[]? Anchor { get; set; }
+        public double[]? AnchorWeight { get; set; }
     }
 
     /// <summary>
@@ -1213,8 +1304,8 @@ public static class HeightFieldParting
 
     private static Level Coarsen(int nu, int nv, HeightFieldLimits limits, int stride, double inside)
     {
-        double[] top = limits.Top, bottom = limits.Bottom;
-        double[]? wallLow = limits.WallLow, wallHigh = limits.WallHigh;
+        double[] top = stride == 1 ? limits.FinestTop ?? limits.Top : limits.Top;
+        double[] bottom = stride == 1 ? limits.FinestBottom ?? limits.Bottom : limits.Bottom;
         int cu = ((nu - 1) / stride) + 1, cv = ((nv - 1) / stride) + 1;
 
         // The slope asked for reaches a few millimetres from the line, and where the line cuts a link
@@ -1238,14 +1329,11 @@ public static class HeightFieldParting
             for (int ci = 0; ci < cu; ci++)
             {
                 double least = double.PositiveInfinity, most = double.NegativeInfinity;
-                double over = double.NegativeInfinity, under = double.PositiveInfinity;
                 for (int j = Math.Max(0, (cj * stride) - back); j <= Math.Min(nv - 1, (cj * stride) + ahead); j++)
                     for (int i = Math.Max(0, (ci * stride) - back); i <= Math.Min(nu - 1, (ci * stride) + ahead); i++)
                     {
                         least = Math.Min(least, top[(j * nu) + i]);
                         most = Math.Max(most, bottom[(j * nu) + i]);
-                        if (wallLow is not null) over = Math.Max(over, wallLow[(j * nu) + i]);
-                        if (wallHigh is not null) under = Math.Min(under, wallHigh[(j * nu) + i]);
                     }
 
                 int n = (cj * cu) + ci;
@@ -1256,15 +1344,10 @@ public static class HeightFieldParting
                     level.MouldHigh[n] = limits.MouldHigh![fine];
                 }
 
+
                 level.Top[n] = least;
                 level.Bottom[n] = most;
-                var (low, high) = Allowed(least, most, inside);
-
-                // The walls give way to the skins: as much of what the walls allow as the skins do, and
-                // where that is nothing, the nearest the skins come to it.
-                if (over > under) over = under = 0.5 * (over + under);
-                level.Low[n] = Math.Clamp(over, low, high);
-                level.High[n] = Math.Clamp(under, low, high);
+                (level.Low[n], level.High[n]) = Allowed(least, most, inside);
             }
 
         return level;
@@ -1313,8 +1396,10 @@ public static class HeightFieldParting
         var inBody = new bool[h.Length];
         double[]? mouldLow = level.MouldLow, mouldHigh = level.MouldHigh;
         var outside = mouldLow is not null && mouldHigh is not null ? new bool[h.Length] : null;
-        Span<double> hk = stackalloc double[4];
-        Span<double> wk = stackalloc double[4];
+
+        double[]? anchor = level.Anchor, anchorWeight = level.AnchorWeight;
+        Span<double> hk = stackalloc double[5];
+        Span<double> wk = stackalloc double[5];
         const double over = 1.6, still = 1e-4;
         bool relaxing = true;
 
@@ -1366,6 +1451,13 @@ public static class HeightFieldParting
                         if (i < nu - 1) { if (cutLength[c + 1] > 0.0) { hk[k] = cutHeight[c + 1] - (gu is null ? 0.0 : gu[n] * cutLength[c + 1] * spacing); wk[k] = 1.0 / cutLength[c + 1]; } k++; }
                         if (j > 0) { if (cutLength[c + 2] > 0.0) { hk[k] = cutHeight[c + 2] + (gv is null ? 0.0 : gv[n] * cutLength[c + 2] * spacing); wk[k] = 1.0 / cutLength[c + 2]; } k++; }
                         if (j < nv - 1 && cutLength[c + 3] > 0.0) { hk[k] = cutHeight[c + 3] - (gv is null ? 0.0 : gv[n] * cutLength[c + 3] * spacing); wk[k] = 1.0 / cutLength[c + 3]; }
+                    }
+
+                    // And a spring of the node's own, to the height it had before anything was asked.
+                    if (anchor is not null && anchorWeight is not null && anchorWeight[n] > 0.0)
+                    {
+                        hk[count] = anchor[n];
+                        wk[count++] = anchorWeight[n];
                     }
 
                     double best = Cheapest(hk, wk, count, low[n], high[n], hold, reach);

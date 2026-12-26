@@ -157,6 +157,9 @@ public class PartingSplitViewModelTests
         Assert.True(viewModel.MeshParameters.HeightFieldHoldLine);
         Assert.True(viewModel.MeshParameters.HeightFieldOnLine);
         Assert.True(viewModel.MeshParameters.HeightFieldLeaveSquare);
+        Assert.Equal(45.0, viewModel.MeshParameters.HeightFieldLaunchDeg);
+        Assert.Equal(4.0, viewModel.MeshParameters.HeightFieldLaunchReachMm);
+        Assert.Equal(6.0, viewModel.MeshParameters.HeightFieldLaunchBackMm);
         Assert.Equal(PartingSplitVerification.Checked, viewModel.MeshParameters.Verification);
 
         viewModel.FlangeSweep = PartingMeshSweep.SkinBisector;

@@ -137,18 +137,22 @@ public class SplitSurfaceStudy
 
         // How much of the line the surface has as its own edges, asked of the solve itself.
         string carried = "";
+        HeightFieldGrid? grid = null;
         if (resolved.HeightFieldOnLine)
         {
             var solved = HeightFieldParting.Solve(_engine, line, body.Mesh, mould.Mesh, axis, new HeightFieldOptions
             {
                 CellMm = resolved.HeightFieldCellMm, MaxSlopeDeg = resolved.HeightFieldMaxSlopeDeg, HoldLine = resolved.HeightFieldHoldLine,
                 LineToleranceMm = resolved.HeightFieldLineToleranceMm, OnLine = true, LaunchDeg = resolved.HeightFieldLaunchDeg,
-                LaunchReachMm = resolved.HeightFieldLaunchReachMm, WallMm = resolved.HeightFieldWallMm,
+                LaunchReachMm = resolved.HeightFieldLaunchReachMm, LaunchBackMm = resolved.HeightFieldLaunchBackMm,
                 LeaveSquare = resolved.HeightFieldLeaveSquare,
             });
             if (solved.IsSuccess)
+            {
+                grid = solved.Value;
                 carried = string.Create(CultureInfo.InvariantCulture,
                     $"; line carried {solved.Value.LineCarriedMm:F0} of {solved.Value.LineLengthMm:F0} mm");
+            }
         }
 
         clock.Restart();
@@ -314,6 +318,9 @@ public class SplitSurfaceStudy
                 $"under 30 deg for {leaving.Under30:F0} mm and under 45 deg for {leaving.Under45:F0} mm of {q.OutsideEdgeMm:F0} mm"));
         }
 
+        if (Setting("FABOLUS_STUDY_LIP", 0.0) > 0.0)
+            LipProbe(id, directory, line, body.Mesh, surface, grid, lower, upper, qLower, qUpper, axis);
+
         // The mating face in two parts: beside the line, and the rest of the land out to the wall. And
         // how thin each half gets, as a block that has to stand on a print bed.
         var lineAcross = traced.Select(t => (t.P.Dot(u), t.P.Dot(v), t.Q.Dot(u), t.Q.Dot(v))).ToArray();
@@ -477,6 +484,269 @@ public class SplitSurfaceStudy
                 [new Tile(view.Name, raster), new Tile(side.Name, sideRaster)], 2, Large, Options.Background, title,
                 [("traced line", LineColour), ("where the lower half's face meets the cavity", Realised)]);
         }
+    }
+
+    /// <summary>
+    /// FABOLUS_STUDY_LIP: the lip along the line, a millimetre at a time, and whether a surface of this
+    /// kind could have done better there.
+    ///
+    /// <para>
+    /// At each point, in the plane square to the line: which way the body's skin leaves the line into
+    /// the lower half's cavity and which way into the upper's, read off the body and the two halves
+    /// and not off the surface; how far the skin's normal leans from level across the parting axis;
+    /// the lip each half was really cut with; and the best the worse-off half could have been given by
+    /// a face that leaves the line no steeper than 45, 60 and 75 degrees to either side.
+    /// </para>
+    /// </summary>
+    private void LipProbe(
+        string id, string? directory, PartingLine line, IMesh body, IMesh surface, HeightFieldGrid? grid, IMesh lower, IMesh upper,
+        SplitHalfQuality qLower, SplitHalfQuality qUpper, Vector3 axis)
+    {
+        const double step = 1.0, along = 0.75;
+        var bodyIndex = _engine.Spatial.IndexFor(body).Value;
+        var lowerIndex = _engine.Spatial.IndexFor(lower).Value;
+        var upperIndex = _engine.Spatial.IndexFor(upper).Value;
+        var surfaceIndex = _engine.Spatial.IndexFor(surface).Value;
+        static double Off(GeometryEngine.Core.Geometry.ISpatialIndex index, Vector3 p) => index.ClosestPoint(p) is { HasValue: true } hit ? hit.Value.Point.DistanceTo(p) : double.MaxValue;
+
+        // The line, a point a millimetre.
+        var samples = new List<(int Loop, double S, Vector3 P, Vector3 T)>();
+        for (int l = 0; l < line.Loops.Count; l++)
+        {
+            var loop = line.Loops[l];
+            double walked = 0.0, next = 0.0;
+            for (int i = 0; i < loop.Count; i++)
+            {
+                Vector3 p = loop[i], q = loop[(i + 1) % loop.Count];
+                double length = p.DistanceTo(q);
+                if (length < 1e-9) continue;
+
+                while (next <= walked + length)
+                {
+                    samples.Add((l, next, p + ((q - p) * ((next - walked) / length)), (q - p) / length));
+                    next += step;
+                }
+
+                walked += length;
+            }
+        }
+
+        // The lip each half was cut with, by the point of the line each piece of its edge is nearest.
+        var lipLower = new List<(double Length, double Deg)>[samples.Count];
+        var lipUpper = new List<(double Length, double Deg)>[samples.Count];
+        foreach (var (edges, into) in new[] { (qLower.CavityEdges, lipLower), (qUpper.CavityEdges, lipUpper) })
+            foreach (var (p, q, deg) in edges)
+            {
+                var middle = (p + q) * 0.5;
+                int nearest = -1;
+                double least = 1.5 * 1.5;
+                for (int k = 0; k < samples.Count; k++)
+                {
+                    double d = samples[k].P.DistanceSquared(middle);
+                    if (d < least) { least = d; nearest = k; }
+                }
+
+                if (nearest >= 0) (into[nearest] ??= []).Add((p.DistanceTo(q), deg));
+            }
+
+        static double Weighed(List<(double Length, double Deg)>? pieces) =>
+            pieces is null || pieces.Sum(e => e.Length) < 1e-9 ? double.NaN : pieces.Sum(e => e.Length * e.Deg) / pieces.Sum(e => e.Length);
+        static double Deg(double radians) => radians * 180.0 / Math.PI;
+        static double Between(Vector3 a, Vector3 b) => Deg(Math.Acos(Math.Clamp(a.Dot(b), -1.0, 1.0)));
+
+        var rows = new List<string> { "loop,s,x,y,z,climbDeg,normalLeanDeg,lowerSkinElevDeg,upperSkinElevDeg,bodyAngleDeg,lipLowerDeg,lipUpperDeg,best45,best60,best75,levelLower,levelUpper,faceL1,faceL2,faceL4,faceU1,faceU2,faceU4" };
+        var measured = new List<(double LipLower, double LipUpper, double Lean, double LowerElev, double UpperElev, double Best45, double Best60, double Best75)>();
+        int skipped = 0;
+        foreach (var (k, sample) in samples.Select((x, k) => (k, x)))
+        {
+            Vector3 p = sample.P, t = sample.T;
+            if (bodyIndex.ClosestPoint(p) is not { HasValue: true } at) { skipped++; continue; }
+
+            // The skin's normal at the line, over a millimetre of it.
+            Vector3 normal = at.Value.Normal;
+            foreach (double shift in new[] { -0.5, 0.5 })
+                if (bodyIndex.ClosestPoint(p + (t * shift)) is { HasValue: true } beside) normal += beside.Value.Normal;
+            normal -= t * normal.Dot(t);
+            if (normal.LengthSquared < 1e-12) { skipped++; continue; }
+            normal = normal.Normalize();
+
+            // Level across the line, and up, in the plane square to it. A line that climbs nearly along
+            // the axis has no level across it to speak of.
+            var level = t.Cross(axis);
+            if (level.Length < 0.3) { skipped++; continue; }
+            level = level.Normalize();
+            var up = level.Cross(t).Normalize();
+            if (up.Dot(axis) < 0.0) up = -up;
+
+            // The two ways the skin leaves the line, and which half's cavity each is in.
+            var across = t.Cross(normal).Normalize();
+            Vector3? toLower = null, toUpper = null;
+            foreach (double side in new[] { -1.0, 1.0 })
+            {
+                if (bodyIndex.ClosestPoint(p + (across * (side * along))) is not { HasValue: true } on) continue;
+
+                var way = on.Value.Point - at.Value.Point;
+                way -= t * way.Dot(t);
+                if (way.Length < 0.2) continue;
+                way = way.Normalize();
+                bool inLower = Off(lowerIndex, on.Value.Point) <= Off(upperIndex, on.Value.Point);
+                if (inLower) toLower ??= way; else toUpper ??= way;
+            }
+
+            if (toLower is not { } b || toUpper is not { } a) { skipped++; continue; }
+
+            // The best the worse-off half can be given by a face no steeper than a limit, to either side,
+            // and what a level face gives.
+            (double Worse, double Lower, double Upper) Best(double limitDeg)
+            {
+                (double, double, double) best = (double.NegativeInfinity, double.NaN, double.NaN);
+                for (double side = -1.0; side <= 1.0; side += 2.0)
+                    for (double deg = -limitDeg; deg <= limitDeg + 1e-9; deg += 1.0)
+                    {
+                        var m = ((level * side) + (up * Math.Tan(deg * Math.PI / 180.0))).Normalize();
+                        if (m.Dot(normal) <= 0.05) continue;
+
+                        double lowerLip = Between(b, m), upperLip = Between(a, m);
+                        if (Math.Min(lowerLip, upperLip) > best.Item1) best = (Math.Min(lowerLip, upperLip), lowerLip, upperLip);
+                    }
+
+                return best;
+            }
+
+            var flat = Best(0.0);
+            var b45 = Best(45.0);
+            var b60 = Best(60.0);
+            var b75 = Best(75.0);
+            double lean = Deg(Math.Asin(Math.Clamp(normal.Dot(up), -1.0, 1.0)));
+            double lowerElev = Deg(Math.Asin(Math.Clamp(b.Dot(up), -1.0, 1.0)));
+            double upperElev = Deg(Math.Asin(Math.Clamp(a.Dot(up), -1.0, 1.0)));
+            double bodyAngle = Between(a, b);
+            double cutLower = Weighed(lipLower[k]), cutUpper = Weighed(lipUpper[k]);
+            double climb = Deg(Math.Asin(Math.Clamp(Math.Abs(t.Dot(axis)), 0.0, 1.0)));
+
+            // How the surface itself leaves the line: its elevation above level a little way out, on the
+            // lower skin's side of the line and on the upper skin's.
+            double Face(Vector3 toward, double away)
+            {
+                double side = toward.Dot(level) >= 0.0 ? 1.0 : -1.0;
+                if (surfaceIndex.ClosestPoint(p + (level * (side * away))) is not { HasValue: true } on) return double.NaN;
+
+                var off = on.Value.Point - p;
+                double out_ = off.Dot(level) * side;
+                return out_ < 0.25 * away ? double.NaN : Deg(Math.Atan2(off.Dot(up), out_));
+            }
+
+            rows.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{sample.Loop},{sample.S:F1},{p.X:F2},{p.Y:F2},{p.Z:F2},{climb:F0},{lean:F1},{lowerElev:F1},{upperElev:F1},{bodyAngle:F0},{cutLower:F1},{cutUpper:F1},{b45.Worse:F0},{b60.Worse:F0},{b75.Worse:F0},{flat.Lower:F0},{flat.Upper:F0},{Face(b, 1.0):F0},{Face(b, 2.0):F0},{Face(b, 4.0):F0},{Face(a, 1.0):F0},{Face(a, 2.0):F0},{Face(a, 4.0):F0}"));
+            if (!double.IsNaN(cutLower) && !double.IsNaN(cutUpper))
+                measured.Add((cutLower, cutUpper, lean, lowerElev, upperElev, b45.Worse, b60.Worse, b75.Worse));
+        }
+
+        if (directory is { Length: > 0 }) File.WriteAllLines(Path.Combine(directory, id + "-lip.csv"), rows);
+
+        double Share(Func<(double LipLower, double LipUpper, double Lean, double LowerElev, double UpperElev, double Best45, double Best60, double Best75), bool> of) =>
+            measured.Count == 0 ? double.NaN : 100.0 * measured.Count(of) / measured.Count;
+        _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  lip along the line, {measured.Count} points a millimetre apart ({skipped} not read): cut under 30 deg, lower half {Share(m => m.LipLower < 30.0):F0}%, upper {Share(m => m.LipUpper < 30.0):F0}%; " +
+            $"no face under 45 deg gives both halves 30: {Share(m => m.Best45 < 30.0):F0}%, under 60: {Share(m => m.Best60 < 30.0):F0}%, under 75: {Share(m => m.Best75 < 30.0):F0}%"));
+        foreach (var (name, thin) in new[] { ("lower", measured.Where(m => m.LipLower < 30.0).ToList()), ("upper", measured.Where(m => m.LipUpper < 30.0).ToList()) })
+        {
+            if (thin.Count == 0) continue;
+
+            double Median(Func<(double LipLower, double LipUpper, double Lean, double LowerElev, double UpperElev, double Best45, double Best60, double Best75), double> of)
+            {
+                var sorted = thin.Select(of).OrderBy(x => x).ToArray();
+                return sorted[sorted.Length / 2];
+            }
+
+            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"    where the {name} half's lip is under 30 deg ({thin.Count} points): the skin's normal leans {Median(m => m.Lean):F0} deg from level (median), " +
+                $"the lower skin leaves the line at {Median(m => m.LowerElev):F0} deg and the upper at {Median(m => m.UpperElev):F0} deg above level; " +
+                $"the worse half could have had 30 deg or more from a face under 45 deg at {100.0 * thin.Count(m => m.Best45 >= 30.0) / thin.Count:F0}% of them, " +
+                $"under 60 at {100.0 * thin.Count(m => m.Best60 >= 30.0) / thin.Count:F0}%, under 75 at {100.0 * thin.Count(m => m.Best75 >= 30.0) / thin.Count:F0}%"));
+        }
+
+        if (grid is not null) Ribs(line, grid, lowerIndex, upperIndex, axis);
+    }
+
+    /// <summary>
+    /// The ribs in the mating face beside the line: the face's height along a curve two and a half
+    /// millimetres out from the line, read every quarter millimetre, less its own average over five
+    /// millimetres. What is left is what runs across the face square to the line - how tall, and how
+    /// far apart.
+    /// </summary>
+    private void Ribs(
+        PartingLine line, HeightFieldGrid grid, GeometryEngine.Core.Geometry.ISpatialIndex lowerIndex,
+        GeometryEngine.Core.Geometry.ISpatialIndex upperIndex, Vector3 axis)
+    {
+        const double step = 0.25, away = 2.5, window = 2.5;
+        static double Off(GeometryEngine.Core.Geometry.ISpatialIndex index, Vector3 p) => index.ClosestPoint(p) is { HasValue: true } hit ? hit.Value.Point.DistanceTo(p) : double.MaxValue;
+
+        var left = new List<double>();
+        double length = 0.0;
+        int crossings = 0;
+        foreach (var loop in line.Loops)
+            foreach (double side in new[] { -1.0, 1.0 })
+            {
+                // One run of the face at a time: the stretch of this side of the loop that is mating face.
+                var run = new List<double>();
+                void Close()
+                {
+                    int half = (int)Math.Round(window / step);
+                    if (run.Count >= (4 * half) + 1)
+                    {
+                        double last = 0.0;
+                        for (int k = half; k < run.Count - half; k++)
+                        {
+                            double mean = 0.0;
+                            for (int m = k - half; m <= k + half; m++) mean += run[m];
+                            double rest = run[k] - (mean / ((2 * half) + 1));
+                            left.Add(rest);
+                            if (last * rest < 0.0) crossings++;
+                            if (rest != 0.0) last = rest;
+                        }
+
+                        length += step * (run.Count - (2 * half));
+                    }
+
+                    run.Clear();
+                }
+
+                double walked = 0.0, next = 0.0;
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    Vector3 p = loop[i], q = loop[(i + 1) % loop.Count];
+                    double span = p.DistanceTo(q);
+                    if (span < 1e-9) continue;
+
+                    var t = (q - p) / span;
+                    var level = t.Cross(axis);
+                    while (next <= walked + span)
+                    {
+                        var at = p + ((q - p) * ((next - walked) / span));
+                        next += step;
+                        if (level.Length < 0.3) { Close(); continue; }
+
+                        var beside = at + (level.Normalize() * (side * away));
+                        double u = beside.Dot(grid.U), v = beside.Dot(grid.V), h = grid.HeightAt(u, v);
+                        var on = grid.World(u, v, h);
+                        if (Math.Min(Off(lowerIndex, on), Off(upperIndex, on)) > 0.25) { Close(); continue; }
+
+                        run.Add(h - at.Dot(axis));
+                    }
+
+                    walked += span;
+                }
+
+                Close();
+            }
+
+        if (left.Count == 0) return;
+
+        var sorted = left.Select(Math.Abs).OrderBy(x => x).ToArray();
+        _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"  ribs {away} mm out from the line, over {length:F0} mm of mating face: rms {Math.Sqrt(left.Sum(x => x * x) / left.Count):F3} mm, " +
+            $"p95 {sorted[(int)(0.95 * (sorted.Length - 1))]:F3} mm, tallest {sorted[^1]:F3} mm; one every {(crossings == 0 ? double.NaN : 2.0 * length / crossings):F1} mm"));
     }
 
     /// <summary>
@@ -958,7 +1228,7 @@ internal static class SplitSurfaceRecipe
         HeightFieldOnLine = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_ON_LINE", 0.0) != 0.0,
         HeightFieldLaunchDeg = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH", 0.0),
         HeightFieldLaunchReachMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH_REACH", 0.0),
-        HeightFieldWallMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_WALL", 0.0),
+        HeightFieldLaunchBackMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH_BACK", 0.0),
         HeightFieldLeaveSquare = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_SQUARE", 0.0) > 0.0,
     };
 }
