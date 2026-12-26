@@ -488,10 +488,11 @@ public partial class MouldViewModel : ObservableObject, IViewState
         IsGenerated = mould is not null;
 
         // An entry that already carries a mould - baked or still being edited - reopens with its
-        // own settings. Only one with neither falls back to the app preferences.
-        var mouldDefinition = mould
-            ?? record.PendingMould
-            ?? BuildPreferredMouldDefinition();
+        // own settings. Only one with neither starts from the app preferences, which size the
+        // wall and base from this body unless they are set to use fixed figures.
+        var ownMould = mould ?? record.PendingMould;
+        var preferred = ownMould is null ? PreferredMould(mesh) : null;
+        var mouldDefinition = ownMould ?? preferred!.Definition;
 
         SelectedChannelId = Guid.Empty;
         Channels = mouldDefinition.AirChannels.ToList();
@@ -508,7 +509,9 @@ public partial class MouldViewModel : ObservableObject, IViewState
         {
             ConvexMouldDefinition c => (c.OffsetXY, c.OffsetBottom),
             ConcaveMouldDefinition c => (c.OffsetXY, c.OffsetBottom),
-            ContouredMouldDefinition c => (c.OffsetXY, BaseHeight),
+            // A contoured shell records no base. A new one sized from its body still shows the
+            // base it would be given, so changing the shape in the panel starts from that.
+            ContouredMouldDefinition c => (c.OffsetXY, preferred?.SizedBase ?? BaseHeight),
             _ => (WallThickness, BaseHeight)
         };
 
@@ -693,9 +696,30 @@ public partial class MouldViewModel : ObservableObject, IViewState
             Workspace = result.Value;
     }
 
-    private MouldDefinition BuildPreferredMouldDefinition()
+    /// <summary>What a new mould starts as, from the app preferences.</summary>
+    /// <param name="Definition">The shape, wall, base and trough to open with.</param>
+    /// <param name="SizedBase">
+    /// The base worked out from the body, when the preferences size from it; null when they give
+    /// fixed figures. Carried beside the definition because a contoured one has nowhere to hold it.
+    /// </param>
+    private sealed record PreferredStart(MouldDefinition Definition, double? SizedBase);
+
+    /// <summary>
+    /// The mould a new entry opens with: the preferred shape and trough, with the wall and base
+    /// either sized from <paramref name="body"/> or the fixed figures, as the preferences say.
+    /// </summary>
+    private PreferredStart PreferredMould(IMesh body)
     {
-        return _messenger.GetSection(MouldPreferences.Default).Clamped().ToMouldDefinition();
+        var preferences = _messenger.GetSection(MouldPreferences.Default).Clamped();
+        if (!preferences.SizeWallsFromBody)
+            return new PreferredStart(preferences.ToMouldDefinition(), null);
+
+        // Measured once per mesh and remembered by the engine, so SetSceneTarget's own read of
+        // the same mesh afterwards is a lookup.
+        var measured = body.Stats(_engine);
+        return new PreferredStart(
+            preferences.ToMouldDefinitionFor(measured),
+            measured is null ? null : preferences.StartingWallAndBase(measured).BaseHeight);
     }
 
     private MouldDefinition BuildMouldDefinition()
