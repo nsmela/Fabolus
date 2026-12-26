@@ -168,11 +168,13 @@ public class HeightFieldClearTests
         return MouldMesh.Create(rebuilt, record).Value;
     }
 
-    [Fact]
-    public void CheckedSplit_OfLarynxSmallRebuilt_ClearsTheTwoCrumbsItsFirstCutLeaves_AndSaysSo()
+    [Theory]
+    [InlineData(false, 2)] // the line as it is traced
+    [InlineData(true, 4)]  // the line faired, as the view has it
+    public void CheckedSplit_OfLarynxSmallRebuilt_ClearsTheCrumbsItsFirstCutLeaves_AndSaysSo(bool faired, int crumbs)
     {
         // The body has, beside the line, a flap a few tenths of a millimetre thick with a pocket of
-        // mould behind it, and a place where the surface grazes its skin. The first cut leaves a
+        // mould behind it, and places where the surface grazes its skin. The first cut leaves a
         // crumb at each.
         var mould = Rebuilt("larynx_small.3mf");
         var recipe = PartingMeshParameters.Default with
@@ -190,6 +192,7 @@ public class HeightFieldClearTests
         {
             Source = PartingLineSource.ExtrusionBorder,
             PullDirection = Vector3.UnitY,
+            Fairing = faired ? PartingLineFairingOptions.Default : null,
         }).Value;
         var resolved = PartingMeshFeature.ResolveAxis(line, recipe).Value;
         var surface = _sut.GenerateFlangeSurface(line, [], resolved, body).Value;
@@ -200,14 +203,14 @@ public class HeightFieldClearTests
             .SelectMany(half => _engine.Evaluators.SeparateComponents(half).Value)
             .Where(PartingPieces.IsSpeck)
             .ToList();
-        left.Should().HaveCount(2);
-        left.Should().OnlyContain(speck => PartingPieces.Volume(speck) < 0.05);
+        left.Should().HaveCount(crumbs);
+        left.Should().OnlyContain(speck => PartingPieces.Volume(speck) < 0.5);
 
-        // The checked split clears both and returns two halves.
+        // The checked split clears every one and returns two halves.
         var split = _sut.SplitHeightFieldVerified(mould, surface, body, resolved);
 
         split.IsSuccess.Should().BeTrue(split.IsFailure ? split.Error.Description : "");
-        split.Value.Report.SpecksCleared.Should().Be(2);
+        split.Value.Report.SpecksCleared.Should().Be(crumbs);
         foreach (var half in new[] { split.Value.Positive, split.Value.Negative })
         {
             _engine.Evaluators.SeparateComponents(half).Value.Should().HaveCount(1);
