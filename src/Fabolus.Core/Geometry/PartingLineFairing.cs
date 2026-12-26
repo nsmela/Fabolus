@@ -262,12 +262,17 @@ public static class PartingLineFairing
                 point = Place(point, tolerance);
             }
 
-            // The share is of the wall as it was read at each traced point, and between two of those
-            // the wall is taken to run evenly. Where it does not - a rim that necks to a third of its
-            // width in two millimetres - a point inside its share can still be outside the creases, so
-            // those are looked at themselves, and a point outside them is brought back toward the
-            // middle of the wall until it is not. The middle is inside whatever the creases do, so
-            // this always ends, and never by more than half the wall.
+            return Within(i, point, tolerance);
+        }
+
+        // The share is of the wall as it was read at each traced point, and between two of those the
+        // wall is taken to run evenly. Where it does not - a rim that necks to a third of its width in
+        // two millimetres - a point inside its share can still be outside the creases, so those are
+        // looked at themselves, and a point outside them is brought back toward the middle of the wall
+        // until it is not. The middle is inside whatever the creases do, so this always ends, and
+        // never by more than half the wall.
+        Vector3 Within(int i, Vector3 point, double tolerance)
+        {
             if (wall.Outside(i, point) <= WallSettledMm) return point;
 
             var middle = wall.Middle(i, point);
@@ -304,6 +309,20 @@ public static class PartingLineFairing
         var result = new Vector3[n];
         for (int i = 0; i < n; i++)
             result[i] = projector is null ? fair[i] : Place(fair[i], keptTolerance);
+
+        // Handed on evenly spaced. Where the line turns a corner of the body the points gather - three
+        // of them in a millimetre on a loop spaced at one and a half - and a surface built out from
+        // the line a sample at a time folds on edges that short. The same curve is walked again at
+        // equal steps, and each point put back on the skin and inside the wall as before.
+        if (Gathered(result, spacing))
+        {
+            result = Resample(result, n);
+            for (int i = 0; i < n; i++)
+            {
+                if (projector is not null) result[i] = Place(result[i], keptTolerance);
+                result[i] = Within(i, result[i], keptTolerance);
+            }
+        }
 
         var moved = new double[n];
         double offSurface = 0.0;
@@ -779,6 +798,21 @@ public static class PartingLineFairing
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// <summary>
+    /// The shortest step a loop may be handed on with, as a share of its spacing. Under it the loop is
+    /// spaced out again.
+    /// </summary>
+    private const double ShortestStepShare = 0.6;
+
+    /// <summary>True when some step of the closed loop is shorter than the least it may be handed on with.</summary>
+    private static bool Gathered(Vector3[] points, double spacing)
+    {
+        for (int i = 0; i < points.Length; i++)
+            if (points[i].DistanceTo(points[(i + 1) % points.Length]) < ShortestStepShare * spacing) return true;
+
+        return false;
+    }
 
     /// <summary>A closed curve as <paramref name="count"/> points evenly spaced along its length.</summary>
     private static Vector3[] Resample(Vector3[] points, int count)

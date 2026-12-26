@@ -227,6 +227,30 @@ public class PartingLineFairingFeatureTests
     /// </summary>
     private const double OutsideTheWallMm = 0.01;
 
+    [Theory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void NoStepOfAFairedLine_IsShorterThanHalfItsSpacing(string file)
+    {
+        // Where the rim turns a corner of the body the fair curve's points gather: three of them in
+        // 1.2 mm on the small larynx, on a loop spaced at 1.5, and the loft's cutter folded through
+        // itself on those edges and nowhere else.
+        var faired = Line(Body(file), Faired);
+
+        for (int l = 0; l < faired.Loops.Count; l++)
+        {
+            var loop = faired.Loops[l];
+            var steps = Enumerable.Range(0, loop.Count).Select(i => loop[i].DistanceTo(loop[(i + 1) % loop.Count])).ToArray();
+            steps.Min().Should().BeGreaterThan(0.5 * steps.Average(), $"loop {l} is spaced at {steps.Average():F2} mm");
+        }
+    }
+
     // ---------------------------------------------------------------- a line allowed off the facets
 
     private static PartingLineParameters Floating(double mm) =>
