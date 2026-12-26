@@ -68,7 +68,15 @@ public partial class PartingScorecard
             if (half.Roughest is { } roughest) Box(raster, camera, roughest.At, MarkRough);
             if (half.WorstEdge is { } worstEdge) Box(raster, camera, worstEdge.At, MarkEdge);
             foreach (var (at, _) in half.Holes) Box(raster, camera, at, MarkHole, reach: 11);
+            MarkSharp(raster, camera, half.Sharp);
             _halfTiles.Add(new Tile(name, raster, half.Note));
+
+            // And across its thickness, which is the way a knife edge is seen.
+            var (edgeName, edgeLook, edgeUp) = EdgeOnView(half.Sharp, axis);
+            var edgeCamera = Camera.Fit(half.Mesh, new View(edgeName, edgeLook), HalfTile, HalfTile, upward: edgeUp);
+            var edgeOn = RenderHalf(half, edgeCamera, HalfTile, Options, line, thin: false);
+            MarkSharp(edgeOn, edgeCamera, half.Sharp);
+            _halfTiles.Add(new Tile(edgeName, edgeOn, half.EdgeNote));
 
             var squareOn = Camera.Fit(half.Mesh, new View("square on", toward), DetailTile, DetailTile);
             _detailTiles.Add(new Tile($"{name}: roughness",
@@ -202,7 +210,8 @@ public partial class PartingScorecard
             {
                 0 => $"thinnest section {Of(halves[0].Section, "thinnestMm", "0.0")} / {Of(halves[1].Section, "thinnestMm", "0.0")} mm = " +
                      $"{Of(halves[0].Section, "thinnestPctOfLongestSide", "0.0")} / {Of(halves[1].Section, "thinnestPctOfLongestSide", "0.0")}% of its longest side",
-                1 => StandingNote([.. halves.Select(h => h.Stand).OfType<Dictionary<string, object?>>()]),
+                1 => StandingNote([.. halves.Select(h => h.Stand).OfType<Dictionary<string, object?>>()])
+                     + $"; tall:narrow {Of(halves[0].Stand, "slenderness", "0.0")} / {Of(halves[1].Stand, "slenderness", "0.0")}",
                 _ => $"narrowest footprint {Of(halves[0].Stand, "footprintNarrowestMm", "0")} / {Of(halves[1].Stand, "footprintNarrowestMm", "0")} mm, " +
                      $"height {Of(halves[0].Stand, "heightMm", "0")} / {Of(halves[1].Stand, "heightMm", "0")} mm",
             };
@@ -217,6 +226,7 @@ public partial class PartingScorecard
         foreach (string half in new[] { "upper", "lower" })
         {
             _halfTiles.Add(Blank(HalfTile, $"{Shown(sweep)}, {half} half", reason));
+            _halfTiles.Add(Blank(HalfTile, "", ""));
             for (int k = 0; k < 4; k++) _detailTiles.Add(Blank(DetailTile, k == 0 ? $"{Shown(sweep)}, {half} half" : "", k == 0 ? reason : ""));
         }
     }
@@ -224,11 +234,12 @@ public partial class PartingScorecard
     private void SaveHalves(string directory, string id)
     {
         if (_halfTiles.Count > 0)
-            ContactSheet.Save(Path.Combine(directory, id + "-halves.png"), _halfTiles, 2, HalfTile, Options.Background,
-                $"{id}: each half alone, from its mating side, lit from the upper left to show relief",
+            ContactSheet.Save(Path.Combine(directory, id + "-halves.png"), _halfTiles, 4, HalfTile, Options.Background,
+                $"{id}: each half alone, from its mating side lit from the upper left to show relief, then across its thickness",
                 [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace), ("channel", ChannelFace),
                  ("under 1 mm, made by the cut", ThinByCut), ("under 2 mm, made by the cut", ThinnishByCut),
                  ("under 2 mm in the mould already", ThinOwn), ("traced line", LineColour),
+                 ("knife edge: under 45° thin, under 30° thick", MarkSharpColour),
                  ("box: thin patch", Fold), ("roughest", MarkRough), ("worst edge", MarkEdge), ("hole", MarkHole)]);
 
         if (_standTiles.Count > 0)
