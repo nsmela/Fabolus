@@ -126,19 +126,29 @@ public class PartingLineFairingTests
         var held = PartingLineFairing.Fair(middle, band, out var report, stiff with { WallShare = 0.5 });
         var loose = PartingLineFairing.Fair(middle, band, out _, stiff with { WallShare = 0.0 });
 
-        double Furthest(Vector3[] line) => line.Max(p =>
+        // How far from the middle of the wall beside it a point is, as a share of that wall's width.
+        double OffMiddle(Vector3 p)
         {
             var a = PartingBand.Closest(p, band.First).Point;
             var b = PartingBand.Closest(p, band.Second).Point;
             var chord = b - a;
             return Math.Abs(((p - a).Dot(chord) / chord.LengthSquared) - 0.5);
-        });
+        }
 
-        double free = Furthest(loose);
-        double bound = Furthest(held);
+        // The step is half way round. The ring also closes across the whole of that step in a single
+        // segment, where its two creases jump five millimetres between one point and the next and
+        // there is no wall to speak of; that seam is left out of what is measured.
+        int from = (count / 2) - 16, to = (count / 2) + 16;
 
-        free.Should().BeGreaterThan(0.4, "with no bound the stiff line cuts the step and runs along the crease");
-        bound.Should().BeLessThan(0.3, $"half the wall is a quarter either side of its middle (unbound it went {free:F2})");
+        double free = loose[from..to].Max(OffMiddle);
+        double bound = held[from..to].Max(OffMiddle);
+
+        // A quarter, and the little by which a wall read between the nearest points of its creases,
+        // as here, differs from one taken to run evenly between the places the line was given, which
+        // is how the line is held: where the wall turns, a few hundredths of its width.
+        free.Should().BeGreaterThan(0.3, "with no bound the stiff line cuts the step");
+        bound.Should().BeLessThan(0.28, $"half the wall is a quarter either side of its middle (unbound it went {free:F2})");
+        bound.Should().BeLessThan(free - 0.03);
         report.HeldByWall.Should().BeGreaterThan(0, "the line is on its bound where the wall turns");
         report.HeldAt.Should().HaveCount(report.HeldByWall);
     }

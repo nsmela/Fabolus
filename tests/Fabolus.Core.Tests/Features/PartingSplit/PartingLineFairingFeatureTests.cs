@@ -158,6 +158,75 @@ public class PartingLineFairingFeatureTests
         }
     }
 
+    /// <summary>
+    /// On every loop of every saved body, and for the line that floats as well as the one on the
+    /// facets. A fair curve shortens a spike by sliding points along the rim, and a point that has slid
+    /// is beside a different stretch of wall from the one it was traced in: on larynx_large's small
+    /// rim four points ended a quarter to nine tenths of a millimetre outside a wall that necks there,
+    /// while well inside the bound of the wider wall they had come from.
+    /// </summary>
+    [Theory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void NoPointOfAFairedLine_IsOutsideTheWallItRunsIn(string file)
+    {
+        var body = Body(file);
+        var mesh = body.Mesh;
+
+        double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
+        var creases = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();
+        var bands = PartingStrategy.Rims(creases, wall)
+            .Where(r => r.Kind == PartingRimKind.Wall)
+            .Select(r => new PartingBand(creases[r.ContourIndices[0]], creases[r.ContourIndices[1]]))
+            .ToList();
+
+        var outside = new List<string>();
+        foreach (var recipe in new[] { Faired, Floating(0.5) })
+        {
+            var faired = Line(body, recipe);
+            faired.Loops.Should().HaveCount(bands.Count, "every wall rim carries a loop of the line");
+
+            for (int l = 0; l < faired.Loops.Count; l++)
+            {
+                var loop = faired.Loops[l];
+                var band = bands.MinBy(b => loop.Average(p => Math.Min(
+                    PartingBand.Closest(p, b.First).Distance, PartingBand.Closest(p, b.Second).Distance)))!;
+
+                // The wall beside a point is the chord between the nearest points of its two creases,
+                // and the point is outside it when it lies beyond either end of that chord.
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    var a = PartingBand.Closest(loop[i], band.First).Point;
+                    var b = PartingBand.Closest(loop[i], band.Second).Point;
+                    var chord = b - a;
+                    double width = chord.Length;
+                    if (width < 1e-9) continue;
+
+                    double along = (loop[i] - a).Dot(chord) / width;
+                    double beyond = Math.Max(-along, along - width);
+                    if (beyond > OutsideTheWallMm)
+                        outside.Add(
+                            $"loop {l} point {i}, allowed {recipe.Fairing!.SurfaceToleranceMm:F1} mm off the surface: " +
+                            $"{beyond:F3} mm outside a wall {width:F2} mm wide");
+                }
+            }
+        }
+
+        outside.Should().BeEmpty("every point of the line is held inside the wall beside it, wherever along the rim it ends");
+    }
+
+    /// <summary>
+    /// Past either crease by more than this, in mm, is outside the wall. A point held at a crease is put
+    /// on the body's facets after it is put on the crease, and the two differ by less than this.
+    /// </summary>
+    private const double OutsideTheWallMm = 0.01;
+
     // ---------------------------------------------------------------- a line allowed off the facets
 
     private static PartingLineParameters Floating(double mm) =>
