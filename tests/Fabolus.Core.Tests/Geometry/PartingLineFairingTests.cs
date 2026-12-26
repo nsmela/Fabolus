@@ -126,19 +126,29 @@ public class PartingLineFairingTests
         var held = PartingLineFairing.Fair(middle, band, out var report, stiff with { WallShare = 0.5 });
         var loose = PartingLineFairing.Fair(middle, band, out _, stiff with { WallShare = 0.0 });
 
-        double Furthest(Vector3[] line) => line.Max(p =>
+        // How far from the middle of the wall beside it a point is, as a share of that wall's width.
+        double OffMiddle(Vector3 p)
         {
             var a = PartingBand.Closest(p, band.First).Point;
             var b = PartingBand.Closest(p, band.Second).Point;
             var chord = b - a;
             return Math.Abs(((p - a).Dot(chord) / chord.LengthSquared) - 0.5);
-        });
+        }
 
-        double free = Furthest(loose);
-        double bound = Furthest(held);
+        // The step is half way round. The ring also closes across the whole of that step in a single
+        // segment, where its two creases jump five millimetres between one point and the next and
+        // there is no wall to speak of; that seam is left out of what is measured.
+        int from = (count / 2) - 16, to = (count / 2) + 16;
 
-        free.Should().BeGreaterThan(0.4, "with no bound the stiff line cuts the step and runs along the crease");
-        bound.Should().BeLessThan(0.3, $"half the wall is a quarter either side of its middle (unbound it went {free:F2})");
+        double free = loose[from..to].Max(OffMiddle);
+        double bound = held[from..to].Max(OffMiddle);
+
+        // A quarter, and the little by which a wall read between the nearest points of its creases,
+        // as here, differs from one taken to run evenly between the places the line was given, which
+        // is how the line is held: where the wall turns, a few hundredths of its width.
+        free.Should().BeGreaterThan(0.3, "with no bound the stiff line cuts the step");
+        bound.Should().BeLessThan(0.28, $"half the wall is a quarter either side of its middle (unbound it went {free:F2})");
+        bound.Should().BeLessThan(free - 0.03);
         report.HeldByWall.Should().BeGreaterThan(0, "the line is on its bound where the wall turns");
         report.HeldAt.Should().HaveCount(report.HeldByWall);
     }
@@ -203,5 +213,87 @@ public class PartingLineFairingTests
 
         PartingLineFairing.Fair(loop, band: null, out var report).Should().Equal(loop);
         report.Should().Be(PartingLineFairingReport.None);
+    }
+
+    // ---------------------------------------------------------------- steps backwards
+
+    /// <summary>A ring with one sample put <paramref name="backMm"/> behind the sample before it, and lifted.</summary>
+    private static Vector3[] RingWithAStepBack(int count, int at, double backMm)
+    {
+        var ring = Ring(count);
+        double before = Math.Tau * (at - 1) / count;
+        double angle = before - (backMm / Radius);
+        ring[at] = new Vector3(Radius * Math.Cos(angle), Radius * Math.Sin(angle), 3.0);
+        return ring;
+    }
+
+    private static PartingAxisScore SeenAlongItsNormal(IReadOnlyList<Vector3> loop) => PartingAxisFit.Score(
+        new PartingLine(new List<IReadOnlyList<Vector3>> { loop }), PartingAxisFit.FittedNormal(loop));
+
+    [Fact]
+    public void AStepBackwards_IsClosedByMovingItsTwoSamplesApartAlongTheLine_AndNothingFurtherOffMoves()
+    {
+        var ring = RingWithAStepBack(126, 40, backMm: 0.5);
+        SeenAlongItsNormal(ring).BackSteps.Should().Be(1, "the ring was made with one step backwards");
+
+        var closedUp = PartingLineFairing.WithoutBackwardSteps(ring, longestMm: 1.0, projector: null, out int closed);
+
+        closed.Should().Be(1);
+        SeenAlongItsNormal(closedUp).BackSteps.Should().Be(0);
+
+        // The step is from sample 39 to sample 40. Three samples either side are spaced out with it.
+        for (int i = 0; i < ring.Length; i++)
+        {
+            if (i is >= 37 and <= 42) continue;
+            closedUp[i].Should().Be(ring[i], $"sample {i} is not beside the step");
+        }
+
+        // Every sample that moved is still on the line the ring drew.
+        for (int i = 37; i <= 42; i++)
+        {
+            double off = Enumerable.Range(36, 7).Min(k => DistanceToSegment(closedUp[i], ring[k], ring[k + 1]));
+            off.Should().BeLessThan(1e-9, $"sample {i} was moved along the line and not off it");
+        }
+
+        closedUp[39].DistanceTo(ring[39]).Should().BeInRange(0.01, 1.0, "the first sample of the step goes back the way it came");
+        closedUp[40].DistanceTo(ring[40]).Should().BeInRange(0.01, 1.0, "and the second goes on, by as much");
+        closedUp[40].DistanceTo(ring[40]).Should().BeApproximately(closedUp[39].DistanceTo(ring[39]), 1e-9);
+    }
+
+    [Fact]
+    public void ClosingAStepBackwards_LeavesNoStepShort()
+    {
+        var ring = RingWithAStepBack(126, 40, backMm: 0.9);
+        double spacing = Enumerable.Range(0, ring.Length).Sum(i => ring[i].DistanceTo(ring[(i + 1) % ring.Length])) / ring.Length;
+
+        var closedUp = PartingLineFairing.WithoutBackwardSteps(ring, longestMm: 1.0, projector: null, out int closed);
+
+        closed.Should().Be(1);
+        Enumerable.Range(0, ring.Length).Min(i => closedUp[i].DistanceTo(closedUp[(i + 1) % ring.Length]))
+            .Should().BeGreaterThan(0.6 * spacing, "the samples beside the step are spaced out along the line with it");
+    }
+
+    private static double DistanceToSegment(Vector3 point, Vector3 from, Vector3 to)
+    {
+        var along = to - from;
+        double share = Math.Clamp((point - from).Dot(along) / along.LengthSquared, 0.0, 1.0);
+        return point.DistanceTo(from + (along * share));
+    }
+
+    [Fact]
+    public void AStepBackwardsLongerThanAsked_IsTheShapeOfTheLine_AndIsLeft()
+    {
+        var ring = RingWithAStepBack(126, 40, backMm: 3.0);
+
+        var same = PartingLineFairing.WithoutBackwardSteps(ring, longestMm: 1.0, projector: null, out int closed);
+
+        closed.Should().Be(0);
+        same.Should().Equal(ring);
+    }
+
+    [Fact]
+    public void WithNoStepAskedFor_TheOptionsCloseNone()
+    {
+        PartingLineFairingOptions.Default.BackwardStepMm.Should().Be(0.0, "a recipe that does not ask leaves every step as it is");
     }
 }

@@ -27,7 +27,17 @@ public class PartingSplitFairingRecipeTests
         var fairing = View().LineParameters.Fairing;
 
         Assert.NotNull(fairing);
-        Assert.Equal(PartingLineFairingOptions.Default, fairing);
+        Assert.Equal(PartingLineFairingOptions.Default with { BackwardStepMm = 1.0 }, fairing);
+    }
+
+    [Fact]
+    public void TheViewsLine_HasItsShortStepsBackwardsClosed_WhichTheRecordsDefaultDoesNot()
+    {
+        // The pull is taken along the line's own normal unless another direction is clearly better,
+        // and a loft folds over on a step backwards seen from there, however short.
+        Assert.Equal(1.0, View().LineParameters.Fairing!.BackwardStepMm);
+        Assert.Equal(0.0, PartingLineFairingOptions.Default.BackwardStepMm);
+        Assert.Null(new PartingLineParameters().Fairing);
     }
 
     [Fact]

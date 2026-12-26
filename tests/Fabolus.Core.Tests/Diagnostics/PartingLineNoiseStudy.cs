@@ -397,7 +397,8 @@ public class PartingLineNoiseStudy
     /// The traced line and the faired one on the same body, whole and close in on the traced line's
     /// sharpest turns: each spot looked at straight onto the rim wall, where steering shows, and along
     /// the wall, where riding the facets does. Written to FABOLUS_FAIRING_DIR; the setting is
-    /// FABOLUS_FAIRING as "length,wall share,off the surface" in mm, share, mm.
+    /// FABOLUS_FAIRING as "length,wall share,off the surface,facet allowance,longest step backwards
+    /// closed" in mm, share, mm, mm, mm (any number of them, in that order).
     /// </summary>
     [DiagnosticTheory]
     [InlineData("chin.3mf")]
@@ -511,6 +512,179 @@ public class PartingLineNoiseStudy
         }
     }
 
+    private static readonly Rgb Earlier = new(250, 220, 70);
+
+    /// <summary>
+    /// One place on the line, close up: FABOLUS_FAIRING_SPOT is "loop,mm" - which loop, and how far
+    /// round it. Written to FABOLUS_FAIRING_DIR as a sheet looking onto the wall from near and from
+    /// nearer, along it, and at the whole body with the place marked; and as a table of the points
+    /// either side of it, each with how far it was moved and where across the wall it lies.
+    ///
+    /// <para>
+    /// The faired loops are written beside the sheet, one point to a row. FABOLUS_FAIRING_OTHER is a
+    /// folder of those rows from another build, drawn as a third line and measured in a second table,
+    /// which is how the same place is shown before and after a change to the fairing.
+    /// </para>
+    /// </summary>
+    [DiagnosticTheory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void ACloserLook(string file)
+    {
+        string? directory = Environment.GetEnvironmentVariable("FABOLUS_FAIRING_DIR");
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            _out.WriteLine("Set FABOLUS_FAIRING_DIR to a folder for the sheet.");
+            return;
+        }
+
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var spot = (Environment.GetEnvironmentVariable("FABOLUS_FAIRING_SPOT") ?? "0,0").Split(',');
+        int l = int.Parse(spot[0].Trim(), invariant);
+        double atMm = double.Parse(spot[1].Trim(), invariant);
+        string? other = Environment.GetEnvironmentVariable("FABOLUS_FAIRING_OTHER");
+        string otherName = Environment.GetEnvironmentVariable("FABOLUS_FAIRING_OTHER_NAME") ?? "faired before";
+
+        var options = FairingFromEnvironment();
+        string id = Path.GetFileNameWithoutExtension(file).Replace(' ', '_');
+
+        var mould = SavedMoulds.Mould(SavedMoulds.Open(_engine, Asset(file)).Value).Value;
+        var body = _sut.GetBodyMesh(mould).Value;
+        var mesh = body.Mesh;
+        var index = _engine.Spatial.IndexFor(mesh).Value;
+        using var projector = new BodySkin(index);
+
+        double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
+        var closed = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();
+        var bands = PartingStrategy.Rims(closed, wall)
+            .Where(r => r.Kind == PartingRimKind.Wall)
+            .Select(r => new PartingBand(closed[r.ContourIndices[0]], closed[r.ContourIndices[1]]))
+            .ToList();
+
+        var traced = _sut.GeneratePartingLineFromBody(body, LineRecipe).Value;
+        var faired = PartingLineFairing.Fair(traced, bands, options, projector);
+        if (l >= traced.Loops.Count) return;
+
+        Directory.CreateDirectory(directory);
+        for (int k = 0; k < faired.Loops.Count; k++)
+            File.WriteAllLines(
+                Path.Combine(directory, $"{id}-loop{k}-faired.csv"),
+                faired.Loops[k].Select(p => string.Create(invariant, $"{p.X:R},{p.Y:R},{p.Z:R}")));
+
+        Vector3[]? earlier = null;
+        if (!string.IsNullOrWhiteSpace(other) && File.Exists(Path.Combine(other, $"{id}-loop{l}-faired.csv")))
+            earlier = File.ReadAllLines(Path.Combine(other, $"{id}-loop{l}-faired.csv"))
+                .Select(row => row.Split(',').Select(v => double.Parse(v, invariant)).ToArray())
+                .Select(v => new Vector3(v[0], v[1], v[2]))
+                .ToArray();
+
+        var before = traced.Loops[l];
+        var after = faired.Loops[l];
+        int n = before.Count;
+
+        // The place: the traced point that far round the loop.
+        int centre = 0;
+        double run = 0.0;
+        for (int i = 0; i < n && run < atMm; i++)
+        {
+            centre = i;
+            run += before[i].DistanceTo(before[(i + 1) % n]);
+        }
+
+        var band = bands.MinBy(b => before.Where((_, i) => i % Math.Max(n / 16, 1) == 0)
+            .Average(p => Math.Min(PartingBand.Closest(p, b.First).Distance, PartingBand.Closest(p, b.Second).Distance)))!;
+
+        (double At, double Width) Read(Vector3 p)
+        {
+            var a = PartingBand.Closest(p, band.First).Point;
+            var b = PartingBand.Closest(p, band.Second).Point;
+            var chord = b - a;
+            return (chord.LengthSquared < 1e-12 ? 0.5 : (p - a).Dot(chord) / chord.LengthSquared, chord.Length);
+        }
+
+        void Table(string name, IReadOnlyList<Vector3> loop)
+        {
+            _out.WriteLine($"  {name}: point | step to the next mm | turn deg | moved mm (along, across the trace) | across the wall (0 and 1 are its creases) | wall mm");
+            int m = loop.Count;
+            for (int k = -9; k <= 9; k++)
+            {
+                int i = ((centre + k) % m + m) % m;
+                var into = loop[i] - loop[(i - 1 + m) % m];
+                var away = loop[(i + 1) % m] - loop[i];
+                double turn = LineNoise.Angle(into, away);
+                var here = Read(loop[i]);
+
+                string moved = "";
+                if (m == n)
+                {
+                    var tangent = (before[(i + 1) % n] - before[(i - 1 + n) % n]).Normalize();
+                    var move = loop[i] - before[i];
+                    double along = move.Dot(tangent);
+                    moved = $"{move.Length,5:F2} ({along,5:F2}, {(move - (tangent * along)).Length,4:F2})";
+                }
+
+                _out.WriteLine($"    {i,4} | {away.Length,5:F2} | {turn,5:F1} | {moved,-19} | {here.At,5:F2} | {here.Width,5:F2}");
+            }
+        }
+
+        _out.WriteLine($"=== {file}: loop {l} at {atMm:F0} mm (point {centre}); L {options.LengthMm:F1}, wall {options.WallShare:F2}, off {options.SurfaceToleranceMm:F2}");
+        Table("traced", before);
+        Table("faired", after);
+        if (earlier is not null) Table(otherName, earlier);
+
+        void Paint(Raster raster, Camera camera)
+        {
+            MeshRasterizer.DrawPolyline(raster, camera, band.First.Points, true, CreaseA, Options);
+            MeshRasterizer.DrawPolyline(raster, camera, band.Second.Points, true, CreaseB, Options);
+            MeshRasterizer.DrawPolyline(raster, camera, before, true, Before, Options);
+            if (earlier is not null) MeshRasterizer.DrawPolyline(raster, camera, earlier, true, Earlier, Options);
+            MeshRasterizer.DrawPolyline(raster, camera, after, true, After, Options);
+        }
+
+        var axis = PartingAxisFit.FittedNormal(before);
+        var at = before[centre];
+        var hit = index.ClosestPoint(at);
+        var normal = hit.HasValue && hit.Value.Normal.Length > 1e-9 ? hit.Value.Normal.Normalize() : axis;
+        var along = (before[(centre + 3) % n] - before[(centre - 3 + n) % n]).Normalize();
+        var across = normal.Cross(along).Normalize();
+
+        var tiles = new List<Tile>();
+        foreach (var (name, look, reach) in new[]
+        {
+            ("onto the wall, 24 mm across", -normal, 12.0), ("onto the wall, 10 mm across", -normal, 5.0),
+            ("along the wall", across, 12.0), ("down the pull, 60 mm across", -axis, 30.0),
+        })
+        {
+            var camera = Camera.Focus(mesh, new View(name, look), at, reach, TileSize, TileSize);
+            var raster = MeshRasterizer.Render(mesh, camera, TileSize, TileSize, Options);
+            Paint(raster, camera);
+            tiles.Add(new Tile(name, raster));
+        }
+
+        {
+            var camera = Camera.Fit(mesh, new View("the whole body, down the pull", -axis), TileSize, TileSize);
+            var raster = MeshRasterizer.Render(mesh, camera, TileSize, TileSize, Options);
+            Paint(raster, camera);
+            MeshRasterizer.DrawMarker(raster, camera, at, Mark, Options, 4);
+            tiles.Add(new Tile("the whole body, down the pull", raster, "the place is marked"));
+        }
+
+        var legend = new List<(string, Rgb)> { ("traced", Before) };
+        if (earlier is not null) legend.Add((otherName, Earlier));
+        legend.Add(("faired", After));
+        legend.Add(("creases", CreaseA));
+
+        ContactSheet.Save(
+            Path.Combine(directory, $"{id}-loop{l}-at-{atMm:F0}mm.png"), tiles, 5, TileSize, Options.Background,
+            $"{id}: loop {l}, {atMm:F0} mm round it", [.. legend]);
+    }
+
     private static PartingLineFairingOptions FairingFromEnvironment()
     {
         var options = PartingLineFairingOptions.Default;
@@ -522,6 +696,7 @@ public class PartingLineNoiseStudy
         if (parts.Length > 1) options = options with { WallShare = parts[1] };
         if (parts.Length > 2) options = options with { SurfaceToleranceMm = parts[2] };
         if (parts.Length > 3) options = options with { FacetAllowanceMm = parts[3] };
+        if (parts.Length > 4) options = options with { BackwardStepMm = parts[4] };
         return options;
     }
 
