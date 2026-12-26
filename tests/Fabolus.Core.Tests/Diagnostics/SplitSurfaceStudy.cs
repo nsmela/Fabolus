@@ -80,6 +80,9 @@ public class SplitSurfaceStudy
         {
             Source = PartingLineSource.ExtrusionBorder,
             PullDirection = Vector3.UnitY,
+
+            // The line as the view has it for new work, or as it was traced before fairing existed.
+            Fairing = Setting("FABOLUS_STUDY_FAIR", 0.0) > 0.0 ? PartingLineFairingOptions.Default : null,
         }).Value;
 
         var recipe = SplitSurfaceRecipe.FromEnvironment();
@@ -97,8 +100,28 @@ public class SplitSurfaceStudy
         axis = resolved.Axis.Normalize();
         var (u, v) = HeightFieldParting.Frame(axis);
 
+        // EXPERIMENT: every place the surface, on its first solve, is on the wrong side of a skin beside the line.
+        var astray = new List<(Vector3 At, double Wrong, double Facing, byte Skin)>();
+        bool logAstray = Setting("FABOLUS_STUDY_ASTRAY", 0.0) > 0.0;
+        if (logAstray) HeightFieldSeam.AstrayLog = (at, wrong, facing, skin) => { if (astray.Count < 2_000_000) astray.Add((at, wrong, facing, skin)); };
+
         var clock = Stopwatch.StartNew();
         var built = _sut.GenerateFlangeSurface(line, [], resolved, body);
+        HeightFieldSeam.AstrayLog = null;
+        if (logAstray)
+        {
+            string Bins(IEnumerable<double> values)
+            {
+                var v = values.ToList();
+                double[] edges = [0.01, 0.03, 0.06, 0.1, 0.2, 0.4, 1.0, 1e9];
+                return string.Join(" ", Enumerable.Range(0, edges.Length - 1).Select(k => $"{edges[k]:0.##}+:{v.Count(x => x >= edges[k] && x < edges[k + 1])}"));
+            }
+
+            _out.WriteLine($"    astray samples (all passes), facing the surface: {Bins(astray.Where(a => a.Skin == 1 ? a.Facing > 0.1 : a.Facing < -0.1).Select(a => a.Wrong))}");
+            _out.WriteLine($"    astray samples, edge on (|cos| <= 0.1): {Bins(astray.Where(a => Math.Abs(a.Facing) <= 0.1).Select(a => a.Wrong))}");
+            _out.WriteLine($"    astray samples, facing away: {Bins(astray.Where(a => a.Skin == 1 ? a.Facing < -0.1 : a.Facing > 0.1).Select(a => a.Wrong))}");
+        }
+
         long surfaceMs = clock.ElapsedMilliseconds;
         if (built.IsFailure)
         {
@@ -117,6 +140,7 @@ public class SplitSurfaceStudy
                 CellMm = resolved.HeightFieldCellMm, MaxSlopeDeg = resolved.HeightFieldMaxSlopeDeg, HoldLine = resolved.HeightFieldHoldLine,
                 LineToleranceMm = resolved.HeightFieldLineToleranceMm, OnLine = true, LaunchDeg = resolved.HeightFieldLaunchDeg,
                 LaunchReachMm = resolved.HeightFieldLaunchReachMm, WallMm = resolved.HeightFieldWallMm,
+                SettleRadiusMm = resolved.HeightFieldSettleRadiusMm, LeaveSquare = resolved.HeightFieldLeaveSquare,
             });
             if (solved.IsSuccess)
                 carried = string.Create(CultureInfo.InvariantCulture,
@@ -190,6 +214,12 @@ public class SplitSurfaceStudy
                 specks.Add(string.Create(CultureInfo.InvariantCulture,
                     $"    speck in the {name} half: {PartingPieces.Volume(component):F3} mm3, {component.TriangleCount} tris, within {span:F1} mm of ({centre.X:F1}, {centre.Y:F1}, {centre.Z:F1}); " +
                     $"{toLine:F2} mm from the line, {toBody:F2} from the body, {overSurface:F2} over the surface, {high - low:F2} tall, {toOutside:F2} from the mould's outside"));
+
+                // EXPERIMENT: what the surface was seen doing wrong near it.
+                foreach (var a in astray.Where(a => a.At.DistanceTo(centre) < 2.5).OrderByDescending(a => a.Wrong).Take(8))
+                    specks.Add(string.Create(CultureInfo.InvariantCulture,
+                        $"        astray {a.At.DistanceTo(centre):F2} mm off: wrong by {a.Wrong:F3} mm, {(a.Skin == 1 ? "upper" : "lower")} skin facing {a.Facing:F2}"));
+                if (logAstray && !astray.Any(a => a.At.DistanceTo(centre) < 2.5)) specks.Add("        nothing astray within 2.5 mm of it");
             }
 
         var mouldIndex = _engine.Spatial.IndexFor(mould.Mesh).Value;
@@ -206,7 +236,7 @@ public class SplitSurfaceStudy
         double mouldVolume = PartingPieces.Volume(mould.Mesh);
         _out.WriteLine(
             $"=== {id}: {verdict}; surface {surfaceMs} ms, cut {cutMs} ms; halves {100.0 * PartingPieces.Volume(lower) / mouldVolume:F1}% / " +
-            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}; specks {specks.Count}{carried}");
+            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}{(Setting("FABOLUS_STUDY_FAIR", 0.0) > 0.0 ? ", faired" : "")}; specks {specks.Count}{carried}");
         foreach (string speck in specks.Take(12)) _out.WriteLine(speck);
         _out.WriteLine(
             $"  parted off the traced line: mean {off.Mean:F3} mm, p90 {off.P90:F3}, max {off.Max:F2} mm, {off.PctPast1:F1}% of its length more than 1 mm off, " +
@@ -222,7 +252,50 @@ public class SplitSurfaceStudy
             _out.WriteLine(
                 $"    edge at the cavity {q.CavityEdgeMm:F0} mm: {q.CavityFeatherMm:F0} mm sharper than {SplitHalfQuality.FeatherDeg:F0} deg, p10 {q.CavityEdgeP10Deg:F0} deg; " +
                 $"edge at the outside {q.OutsideEdgeMm:F0} mm: {q.OutsideFeatherMm:F0} mm sharper, p10 {q.OutsideEdgeP10Deg:F0} deg");
+
+            var leaving = Leaving(q);
+            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"    where the mating face leaves the block: the half is {leaving.Least:F0} deg at its sharpest (over at least a millimetre of edge), " +
+                $"under 30 deg for {leaving.Under30:F0} mm and under 45 deg for {leaving.Under45:F0} mm of {q.OutsideEdgeMm:F0} mm"));
         }
+
+        // The mating face in two parts: beside the line, and the rest of the land out to the wall. And
+        // how thin each half gets, as a block that has to stand on a print bed.
+        var lineAcross = traced.Select(t => (t.P.Dot(u), t.P.Dot(v), t.Q.Dot(u), t.Q.Dot(v))).ToArray();
+        double lineLow = traced.Min(t => t.P.Dot(axis)), lineHigh = traced.Max(t => t.P.Dot(axis));
+        var lands = new Dictionary<string, object?>();
+        var blocks = new Dictionary<string, object?>();
+        foreach (var (name, q) in new[] { ("lower", qLower), ("upper", qUpper) })
+        {
+            var (near, outer) = Land(q, lineAcross, axis, u, v);
+            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  {name} land within {NearLineMm:F0} mm of the line: {near.Area:F0} mm2, slope p50 {near.P50:F1} p95 {near.P95:F1} max {near.Max:F0} deg; " +
+                $"further out: {outer.Area:F0} mm2, slope p50 {outer.P50:F1} p95 {outer.P95:F1} max {outer.Max:F0} deg, heights over {outer.Span:F1} mm (the line's over {lineHigh - lineLow:F1})"));
+            lands[name] = new Dictionary<string, object?>
+            {
+                ["nearMm2"] = R(near.Area), ["nearSlopeP50Deg"] = R(near.P50), ["nearSlopeP95Deg"] = R(near.P95), ["nearSlopeMaxDeg"] = R(near.Max),
+                ["outerMm2"] = R(outer.Area), ["outerSlopeP50Deg"] = R(outer.P50), ["outerSlopeP95Deg"] = R(outer.P95), ["outerSlopeMaxDeg"] = R(outer.Max),
+                ["outerHeightSpanMm"] = R(outer.Span), ["lineHeightSpanMm"] = R(lineHigh - lineLow),
+            };
+
+            var block = Block(q, matingOnly: false);
+            var under = Block(q, matingOnly: true);
+            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  {name} as a block: longest side {block.Longest:F1} mm; thinnest section {block.Thinnest:F2} mm = {100.0 * block.Thinnest / block.Longest:F1}% of it " +
+                $"({ThinShare:P0} of its surface is thinner), a tenth of it under {block.P10:F2} mm = {100.0 * block.P10 / block.Longest:F1}%, half under {block.Median:F1} mm; " +
+                $"under its mating face: thinnest {under.Thinnest:F2} mm = {100.0 * under.Thinnest / block.Longest:F1}%, a tenth under {under.P10:F2} mm = {100.0 * under.P10 / block.Longest:F1}%, half under {under.Median:F1} mm"));
+            blocks[name] = new Dictionary<string, object?>
+            {
+                ["longestSideMm"] = R(block.Longest), ["thinnestMm"] = R(block.Thinnest), ["thinnestPct"] = R(100.0 * block.Thinnest / block.Longest),
+                ["p10Mm"] = R(block.P10), ["p10Pct"] = R(100.0 * block.P10 / block.Longest), ["medianMm"] = R(block.Median),
+                ["underMatingThinnestMm"] = R(under.Thinnest), ["underMatingThinnestPct"] = R(100.0 * under.Thinnest / block.Longest),
+                ["underMatingP10Mm"] = R(under.P10), ["underMatingP10Pct"] = R(100.0 * under.P10 / block.Longest), ["underMatingMedianMm"] = R(under.Median),
+            };
+        }
+
+        using (var process = Process.GetCurrentProcess())
+            _out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  cost: surface {surfaceMs} ms, cut {cutMs} ms; the test process has peaked at {process.PeakWorkingSet64 / 1048576.0:F0} MB (everything run in it so far)"));
 
         if (string.IsNullOrWhiteSpace(directory)) return;
         Directory.CreateDirectory(directory);
@@ -231,6 +304,8 @@ public class SplitSurfaceStudy
         {
             ["body"] = id,
             ["verdict"] = verdict,
+            ["land"] = lands,
+            ["block"] = blocks,
             ["surfaceMs"] = surfaceMs,
             ["cutMs"] = cutMs,
             ["lineSmoothed"] = smooth,
@@ -358,8 +433,43 @@ public class SplitSurfaceStudy
     {
         if (Environment.GetEnvironmentVariable("FABOLUS_STUDY_WALL") is not { Length: > 0 } text) return saved;
 
-        var parts = text.Split(',').Select(x => double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
-        double wall = parts[0], ends = parts.Length > 1 ? parts[1] : parts[0];
+        // "5%" is that share of the body's longest side, for the wall, the base and the top alike, and
+        // never under 2.5 mm; "wall,base" is millimetres.
+        var body = saved.RecoverBody(_engine).Value;
+        double wall, ends;
+        if (text.EndsWith('%'))
+        {
+            Vector3 low = body.Vertices[0], high = body.Vertices[0];
+            foreach (var p in body.Vertices)
+            {
+                low = new Vector3(Math.Min(low.X, p.X), Math.Min(low.Y, p.Y), Math.Min(low.Z, p.Z));
+                high = new Vector3(Math.Max(high.X, p.X), Math.Max(high.Y, p.Y), Math.Max(high.Z, p.Z));
+            }
+
+            double longest = Math.Max(high.X - low.X, Math.Max(high.Y - low.Y, high.Z - low.Z));
+            wall = ends = Math.Max(2.5, longest * double.Parse(text.TrimEnd('%'), CultureInfo.InvariantCulture) / 100.0);
+        }
+        else if (text.Contains("%+"))
+        {
+            // "5%+8": that share of the longest side and so many millimetres more.
+            Vector3 low = body.Vertices[0], high = body.Vertices[0];
+            foreach (var p in body.Vertices)
+            {
+                low = new Vector3(Math.Min(low.X, p.X), Math.Min(low.Y, p.Y), Math.Min(low.Z, p.Z));
+                high = new Vector3(Math.Max(high.X, p.X), Math.Max(high.Y, p.Y), Math.Max(high.Z, p.Z));
+            }
+
+            double longest = Math.Max(high.X - low.X, Math.Max(high.Y - low.Y, high.Z - low.Z));
+            var share = text.Split("%+");
+            wall = ends = (longest * double.Parse(share[0], CultureInfo.InvariantCulture) / 100.0)
+                + double.Parse(share[1], CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            var parts = text.Split(',').Select(x => double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+            (wall, ends) = (parts[0], parts.Length > 1 ? parts[1] : parts[0]);
+        }
+
         MouldDefinition definition = record.MouldDefinition() switch
         {
             ConvexMouldDefinition convex => convex with { OffsetXY = wall, OffsetBottom = ends, OffsetTop = ends },
@@ -368,7 +478,6 @@ public class SplitSurfaceStudy
             var other => throw new InvalidOperationException($"No way to rewall a {other?.GetType().Name ?? "missing"} mould."),
         };
 
-        var body = saved.RecoverBody(_engine).Value;
         var rebuilt = definition.Apply(_engine, body).Value;
         _out.WriteLine($"    mould rebuilt as {definition.Describe()} with wall {wall:F1} and {ends:F1} under and over: {rebuilt.TriangleCount} tris");
         return MouldMesh.Create(rebuilt, record).Value;
@@ -466,7 +575,26 @@ public class SplitSurfaceStudy
         ["thinUnderOutsideMm2"] = R(q.ThinUnderOutsideMm2), ["thinBetweenMatingMm2"] = R(q.ThinBetweenMatingMm2),
         ["cavityEdgeMm"] = R(q.CavityEdgeMm), ["cavityFeatherMm"] = R(q.CavityFeatherMm), ["cavityEdgeP10Deg"] = R(q.CavityEdgeP10Deg),
         ["outsideEdgeMm"] = R(q.OutsideEdgeMm), ["outsideFeatherMm"] = R(q.OutsideFeatherMm), ["outsideEdgeP10Deg"] = R(q.OutsideEdgeP10Deg),
+        ["outsideLeastDeg"] = R(Leaving(q).Least), ["outsideUnder30Mm"] = R(Leaving(q).Under30), ["outsideUnder45Mm"] = R(Leaving(q).Under45),
     };
+
+    /// <summary>
+    /// The angle a half makes, through its own material, along the curve where its mating face leaves
+    /// the block: the sharpest it gets over at least a millimetre of that curve, and how much of the
+    /// curve is under thirty and under forty-five degrees.
+    /// </summary>
+    internal static (double Least, double Under30, double Under45) Leaving(SplitHalfQuality q)
+    {
+        var edges = q.OutsideEdges.Select(e => (e.Deg, Length: e.P.DistanceTo(e.Q))).OrderBy(e => e.Deg).ToList();
+        double seen = 0.0, least = edges.Count == 0 ? 180.0 : edges[^1].Deg;
+        foreach (var (deg, length) in edges)
+        {
+            seen += length;
+            if (seen >= 1.0) { least = deg; break; }
+        }
+
+        return (least, edges.Where(e => e.Deg < 30.0).Sum(e => e.Length), edges.Where(e => e.Deg < 45.0).Sum(e => e.Length));
+    }
 
     private static (double Mean, double P90, double Max, double PctPast1, double PctPastQuarter) OffTheLine(
         IReadOnlyList<(Vector3 P, Vector3 Q)> realised, (Vector3 P, Vector3 Q)[] traced)
@@ -502,6 +630,103 @@ public class SplitSurfaceStudy
     /// FABOLUS_STUDY_FOCUS: "x,y,z,radius" for a point of the model, or "lower,px,py,radius" /
     /// "upper,px,py,radius" for whatever of that half shows at a pixel of its face-on tile.
     /// </summary>
+    /// <summary>How far from the line, across the axis, the mating face still counts as beside it.</summary>
+    private const double NearLineMm = 2.0;
+
+    /// <summary>The share of a half's surface that is thinner than what is reported as its thinnest section.</summary>
+    private const double ThinShare = 0.02;
+
+    private readonly record struct Slopes(double Area, double P50, double P95, double Max, double Span);
+
+    /// <summary>
+    /// The slope of a half's mating face, in degrees off level across the axis, beside the line and
+    /// further out, by area; and over how much height the part further out lies.
+    /// </summary>
+    private static (Slopes Near, Slopes Outer) Land(
+        SplitHalfQuality q, (double PU, double PV, double QU, double QV)[] line, Vector3 axis, Vector3 u, Vector3 v)
+    {
+        var near = new List<(double Deg, double Area, double Height)>();
+        var outer = new List<(double Deg, double Area, double Height)>();
+        for (int f = 0; f < q.FaceArea.Length; f++)
+        {
+            if (q.FaceOrigin[f] != SplitHalfQuality.Origin.Mating || q.FaceArea[f] < 1e-9) continue;
+
+            double x = q.FaceCentre[f].Dot(u), y = q.FaceCentre[f].Dot(v), least = double.MaxValue;
+            foreach (var (pu, pv, qu, qv) in line)
+            {
+                double du = qu - pu, dv = qv - pv, len2 = (du * du) + (dv * dv);
+                double t = len2 < 1e-18 ? 0.0 : Math.Clamp((((x - pu) * du) + ((y - pv) * dv)) / len2, 0.0, 1.0);
+                double offU = x - (pu + (t * du)), offV = y - (pv + (t * dv));
+                least = Math.Min(least, (offU * offU) + (offV * offV));
+            }
+
+            double deg = Math.Acos(Math.Clamp(Math.Abs(q.FaceNormal[f].Dot(axis)), 0.0, 1.0)) * 180.0 / Math.PI;
+            (least <= NearLineMm * NearLineMm ? near : outer).Add((deg, q.FaceArea[f], q.FaceCentre[f].Dot(axis)));
+        }
+
+        static Slopes Of(List<(double Deg, double Area, double Height)> faces)
+        {
+            if (faces.Count == 0) return default;
+
+            double area = faces.Sum(x => x.Area);
+            double At(IEnumerable<(double Value, double Area)> sorted, double share)
+            {
+                double run = 0.0, last = 0.0;
+                foreach (var (value, a) in sorted)
+                {
+                    run += a;
+                    last = value;
+                    if (run >= share * area) return value;
+                }
+
+                return last;
+            }
+
+            var bySlope = faces.OrderBy(x => x.Deg).Select(x => (x.Deg, x.Area)).ToList();
+            var byHeight = faces.OrderBy(x => x.Height).Select(x => (x.Height, x.Area)).ToList();
+            return new Slopes(area, At(bySlope, 0.5), At(bySlope, 0.95), faces.Max(x => x.Deg), At(byHeight, 0.98) - At(byHeight, 0.02));
+        }
+
+        return (Of(near), Of(outer));
+    }
+
+    /// <summary>
+    /// A half as a block: its longest side, and how thick it is under its own surface, by area - the
+    /// thickness a share of <see cref="ThinShare"/> of the surface is thinner than, a tenth, and half.
+    /// Thickness is straight in from the middle of a facet to the far side of the half. Over the whole
+    /// surface that counts the mould's own wall round the cavity; under the mating face alone it is how
+    /// much of a slab the split has left the half.
+    /// </summary>
+    private static (double Longest, double Thinnest, double P10, double Median) Block(SplitHalfQuality q, bool matingOnly)
+    {
+        Vector3 low = q.Half.Vertices[0], high = q.Half.Vertices[0];
+        foreach (var p in q.Half.Vertices)
+        {
+            low = new Vector3(Math.Min(low.X, p.X), Math.Min(low.Y, p.Y), Math.Min(low.Z, p.Z));
+            high = new Vector3(Math.Max(high.X, p.X), Math.Max(high.Y, p.Y), Math.Max(high.Z, p.Z));
+        }
+
+        var faces = Enumerable.Range(0, q.FaceArea.Length)
+            .Where(f => q.FaceArea[f] > 1e-9 && !double.IsNaN(q.Thickness[f]) && !double.IsInfinity(q.Thickness[f]))
+            .Where(f => !matingOnly || q.FaceOrigin[f] == SplitHalfQuality.Origin.Mating)
+            .OrderBy(f => q.Thickness[f])
+            .ToArray();
+        double area = faces.Sum(f => q.FaceArea[f]);
+        double At(double share)
+        {
+            double run = 0.0;
+            foreach (int f in faces)
+            {
+                run += q.FaceArea[f];
+                if (run >= share * area) return q.Thickness[f];
+            }
+
+            return faces.Length == 0 ? 0.0 : q.Thickness[faces[^1]];
+        }
+
+        return (Math.Max(high.X - low.X, Math.Max(high.Y - low.Y, high.Z - low.Z)), At(ThinShare), At(0.1), At(0.5));
+    }
+
     private static double DistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
     {
         var d = b - a;
@@ -589,5 +814,7 @@ internal static class SplitSurfaceRecipe
         HeightFieldLaunchDeg = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH", 0.0),
         HeightFieldLaunchReachMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH_REACH", 0.0),
         HeightFieldWallMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_WALL", 0.0),
+        HeightFieldSettleRadiusMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_SETTLE", 0.0),
+        HeightFieldLeaveSquare = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_SQUARE", 0.0) > 0.0,
     };
 }

@@ -1317,6 +1317,8 @@ public sealed class PartingMeshFeature
         LaunchDeg = parameters.HeightFieldLaunchDeg,
         LaunchReachMm = parameters.HeightFieldLaunchReachMm,
         WallMm = parameters.HeightFieldWallMm,
+        SettleRadiusMm = parameters.HeightFieldSettleRadiusMm,
+        LeaveSquare = parameters.HeightFieldLeaveSquare,
     };
 
     private static bool IsCheckedHeightField(PartingMeshParameters parameters) =>
@@ -2428,6 +2430,39 @@ public sealed record PartingMeshParameters
     /// mould's top or bottom at any angle, and the half on that side tapers to nothing along that edge.
     /// </summary>
     public double HeightFieldWallMm { get; init; }
+
+    /// <summary>
+    /// The radius, in mm, of the bend by which the height-field surface settles toward level as it
+    /// leaves the parting line. Zero, the default, asks for none, and the surface is the one a recipe
+    /// from before this replays: it carries the line's height out to the mould's wall wherever the line
+    /// keeps that height for longer than the wall is wide.
+    ///
+    /// <para>
+    /// With a radius, the surface outside the body curves toward the middle height of the line and
+    /// lies level once it is there, so that past that distance the mating face of each half is a flat
+    /// face across the pull, however wide the mould's wall. A stretch of line a height d off that
+    /// level is left at a slope of sqrt(2 d / radius), and the face is level sqrt(2 d radius) from it:
+    /// a smaller radius is a flatter face reached sooner and a steeper climb to the line.
+    /// </para>
+    /// </summary>
+    public double HeightFieldSettleRadiusMm { get; init; }
+
+    /// <summary>
+    /// Whether the height-field surface meets the mould's outer faces square. False, the default, is
+    /// the surface a recipe from before this replays: one membrane over the box round the mould's
+    /// footprint, pulled by what lies past the mould as much as by what lies in it, and level across
+    /// the parting axis wherever nothing bends it.
+    ///
+    /// <para>
+    /// The difference shows where the body stands tilted in its block, so that the parting axis leans
+    /// against the block's own. Level across the axis, the mating face cuts the block on the slant:
+    /// each half runs out to a thin end at one end of the block, and where the face is still climbing
+    /// when it gets there, to a knife edge. True, the face is asked to come up to each outer face of
+    /// the block square to it - straight across to the side walls, and along the block toward its
+    /// ends - and nothing past the block has a say in it. See <see cref="HeightFieldOptions.LeaveSquare"/>.
+    /// </para>
+    /// </summary>
+    public bool HeightFieldLeaveSquare { get; init; }
 
     /// <summary>The default wall thickness, in mm. Exposed so a UI can seed its control from it.</summary>
     public const double DefaultDepth = 0.1;

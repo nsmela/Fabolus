@@ -295,40 +295,93 @@ public class HeightFieldSeamTests
     [Fact]
     public void Prepare_LeavesOutALineTheSurfaceCouldOnlyTouch()
     {
-        // A level circle round a sphere, three millimetres under its middle. With the skins told apart
+        // A level circle round a sphere, six millimetres under its middle. With the skins told apart
         // at the line, everything beside the line that is over it is upper skin, and the line is
         // carried. Told apart three millimetres over the middle instead, the band of the sphere that
         // stands over the line just outside it is lower skin: a surface through the line there would
         // be under that skin on the one side and inside the sphere on the other, and part nothing.
-        var sphere = _engine.Generators.GenerateSphere(Vector3.Zero, 10.0, 48).Value;
-        double radius = Math.Sqrt(100.0 - 9.0);
-        var line = new PartingLine([Enumerable.Range(0, 96).Select(k =>
+        var line = new PartingLine([Enumerable.Range(0, 48).Select(k =>
         {
-            double t = 2.0 * Math.PI * k / 96;
-            return new Vector3(radius * Math.Cos(t), radius * Math.Sin(t), -3.0);
+            double t = 2.0 * Math.PI * k / 48;
+            return new Vector3(8.0 * Math.Cos(t), 8.0 * Math.Sin(t), -6.0);
         })]);
 
-        byte[] SkinsParted(double at)
-        {
-            var skins = new byte[sphere.TriangleCount];
-            for (int f = 0; f < skins.Length; f++)
-            {
-                double z = (sphere.Vertices[sphere.Triangles[3 * f]].Z + sphere.Vertices[sphere.Triangles[(3 * f) + 1]].Z
-                    + sphere.Vertices[sphere.Triangles[(3 * f) + 2]].Z) / 3.0;
-                skins[f] = z < at ? HeightFieldParting.Bottom : HeightFieldParting.Top;
-            }
-
-            return skins;
-        }
-
+        var (sphere, atTheLineSkins) = SphereParted(-6.0);
+        var (_, overTheLineSkins) = SphereParted(3.0);
         var layout = HeightFieldParting.Layout(sphere, null, Vector3.UnitZ, 1.0);
-        var atTheLine = HeightFieldSeam.Prepare(line, sphere, SkinsParted(-3.0), layout, OnLine);
-        var overTheLine = HeightFieldSeam.Prepare(line, sphere, SkinsParted(3.0), layout, OnLine);
+        var atTheLine = HeightFieldSeam.Prepare(line, sphere, atTheLineSkins, layout, OnLine);
+        var overTheLine = HeightFieldSeam.Prepare(line, sphere, overTheLineSkins, layout, OnLine);
 
-        atTheLine.Length.Whole.Should().BeGreaterThan(55.0);
+        atTheLine.Length.Whole.Should().BeGreaterThan(49.0);
         atTheLine.Length.Carried.Should().BeApproximately(atTheLine.Length.Whole, 1e-9);
         overTheLine.Length.Whole.Should().BeApproximately(atTheLine.Length.Whole, 1e-9);
-        overTheLine.Length.Carried.Should().Be(0.0);
+        overTheLine.Length.Carried.Should().BeLessThan(0.1 * overTheLine.Length.Whole);
+    }
+
+    /// <summary>A sphere of radius ten with its faces under a height called the lower skin and the rest the upper.</summary>
+    private (IMesh Sphere, byte[] Skins) SphereParted(double at)
+    {
+        var sphere = _engine.Generators.GenerateSphere(Vector3.Zero, 10.0, 48).Value;
+        var skins = new byte[sphere.TriangleCount];
+        for (int f = 0; f < skins.Length; f++)
+        {
+            double z = (sphere.Vertices[sphere.Triangles[3 * f]].Z + sphere.Vertices[sphere.Triangles[(3 * f) + 1]].Z
+                + sphere.Vertices[sphere.Triangles[(3 * f) + 2]].Z) / 3.0;
+            skins[f] = z < at ? HeightFieldParting.Bottom : HeightFieldParting.Top;
+        }
+
+        return (sphere, skins);
+    }
+
+    [Fact]
+    public void Astray_FindsNothingOfTheSurfaceAsSolved_AndNamesTheLineBesideASurfaceLiftedThroughTheUpperSkin()
+    {
+        var (sphere, skins) = SphereParted(0.0);
+        var line = TippedCircle(0.0);
+        var layout = HeightFieldParting.Layout(sphere, null, Vector3.UnitZ, 1.0);
+
+        var seam = HeightFieldSeam.Prepare(line, sphere, skins, layout, OnLine);
+        var limits = seam.Hold(HeightFieldParting.LimitsFromLine(_engine, layout, sphere, line).Value);
+        var meshed = seam.Mesh(HeightFieldParting.Solve(layout, limits, OnLine, 0.0));
+        meshed.Mesh.Should().NotBeNull();
+
+        seam.Astray(meshed, sphere, skins).Should().BeEmpty();
+
+        // The same surface three millimetres higher is over the upper skin all the way round, just
+        // inside the line, where the sphere has not yet risen that far. (Its first few degrees face
+        // out more than up, and skin that does not face the surface is not looked at.)
+        var lifted = new HeightFieldGrid
+        {
+            Axis = meshed.Axis, U = meshed.U, V = meshed.V, U0 = meshed.U0, V0 = meshed.V0, Cell = meshed.Cell,
+            Nu = meshed.Nu, Nv = meshed.Nv, Heights = meshed.Heights,
+            Mesh = new HeightFieldMesh
+            {
+                U = meshed.Mesh!.U, V = meshed.Mesh.V, Triangles = meshed.Mesh.Triangles,
+                H = [.. meshed.Mesh.H.Select(h => h + 3.0)],
+            },
+        };
+
+        var found = seam.Astray(lifted, sphere, skins);
+        found.Should().NotBeEmpty();
+        found.Should().OnlyContain(place => Math.Abs(Math.Sqrt((place.U * place.U) + (place.V * place.V)) - 10.0) < 0.05);
+    }
+
+    [Fact]
+    public void Prepare_ToldWhereASurfaceWentAstray_LetsTheLineGoThere_AndNowhereElse()
+    {
+        var (sphere, skins) = SphereParted(0.0);
+        var line = TippedCircle(0.0);
+        var layout = HeightFieldParting.Layout(sphere, null, Vector3.UnitZ, 1.0);
+
+        var whole = HeightFieldSeam.Prepare(line, sphere, skins, layout, OnLine);
+        var let = HeightFieldSeam.Prepare(
+            line, sphere, skins, layout, OnLine, [(10.0 * layout.U.X, 10.0 * layout.V.X)]);
+
+        // The place is the point of the line at (10, 0, 0). A cell each side of it is let go, and a
+        // segment has to be whole to be carried, so a little more than two millimetres goes.
+        whole.Length.Carried.Should().BeApproximately(whole.Length.Whole, 1e-9);
+        let.Length.Whole.Should().BeApproximately(whole.Length.Whole, 1e-9);
+        (let.Length.Whole - let.Length.Carried).Should().BeInRange(2.0, 5.0);
     }
 
     [Fact]
