@@ -140,8 +140,16 @@ internal static class ContactSheet
     {
         int rows = (int)Math.Ceiling(tiles.Count / (double)columns);
         const int headerHeight = 62;
-        const int labelHeight = 26;
         const int pad = 6;
+
+        using var labelFont = new SKFont(SKTypeface.Default, 17f);
+        using var noteFont = new SKFont(SKTypeface.Default, 14f);
+
+        // Where any note is too long to stand beside its label, every note of the sheet goes on a
+        // line of its own under the label; a sheet whose notes all fit is laid out as it always was.
+        bool noteUnder = tiles.Any(tile => tile.Note is { Length: > 0 } note
+            && labelFont.MeasureText(tile.Label) + noteFont.MeasureText(note) + 16 > tileSize);
+        int labelHeight = noteUnder ? 46 : 26;
 
         int width = (columns * tileSize) + ((columns + 1) * pad);
         int height = headerHeight + (rows * (tileSize + labelHeight)) + ((rows + 1) * pad);
@@ -153,8 +161,6 @@ internal static class ContactSheet
 
         using var text = new SKPaint { Color = new SKColor(235, 237, 240), IsAntialias = true };
         using var titleFont = new SKFont(SKTypeface.Default, 26f);
-        using var labelFont = new SKFont(SKTypeface.Default, 17f);
-        using var noteFont = new SKFont(SKTypeface.Default, 14f);
 
         if (Label is { Length: > 0 } label)
         {
@@ -192,8 +198,18 @@ internal static class ContactSheet
                 new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
 
             canvas.DrawText(tiles[i].Label, left + 2, top + tileSize + 17, SKTextAlign.Left, labelFont, text);
-            if (tiles[i].Note is { Length: > 0 } note)
+            if (tiles[i].Note is not { Length: > 0 } note) continue;
+
+            if (!noteUnder)
+            {
                 canvas.DrawText(note, left + tileSize - 2, top + tileSize + 17, SKTextAlign.Right, noteFont, text);
+                continue;
+            }
+
+            // On its own line, and set smaller if it is longer than the tile is wide.
+            float noteWidth = noteFont.MeasureText(note), noteRoom = tileSize - 4;
+            using var fitted = new SKFont(SKTypeface.Default, noteWidth > noteRoom ? 14f * noteRoom / noteWidth : 14f);
+            canvas.DrawText(note, left + 2, top + tileSize + 37, SKTextAlign.Left, fitted, text);
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

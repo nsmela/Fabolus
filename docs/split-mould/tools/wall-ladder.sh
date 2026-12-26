@@ -10,7 +10,7 @@
 #
 #   --bodies <list>  bodies by file name without the extension, separated by semicolons.
 #   --steps <list>   walls, separated by semicolons: saved, a share such as 5%, a share and millimetres
-#                    more such as 5%+8, or millimetres as wall,base.
+#                    more such as 1.5%+15, or millimetres as wall,base.
 #   --suffix <text>  added to the file names, so a second ladder of a body can sit beside the first.
 #
 # Writes <body>-wall-ladder<suffix>.jpg and <body>-wall-ladder<suffix>.json into docs/split-mould/attempts/<name>/.

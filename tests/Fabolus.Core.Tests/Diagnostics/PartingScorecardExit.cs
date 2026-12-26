@@ -48,7 +48,7 @@ public partial class PartingScorecard
     /// <summary>A run of sharp edge shorter than this is not counted as a stretch.</summary>
     private const double SharpStretchLeastMm = 1.0;
 
-    /// <summary>One piece of the exit curve that is sharp, for the picture.</summary>
+    /// <summary>One piece of the exit curve under 60°, for the picture.</summary>
     private readonly record struct SharpEdge(Vector3 A, Vector3 B, double Deg);
 
     /// <summary>+1 where a mesh is wound so that its faces' normals point out of it, −1 where they point in.</summary>
@@ -149,39 +149,41 @@ public partial class PartingScorecard
         double flush = pieces.Where(p => p.Deg >= FlushDeg).Sum(p => p.LengthMm);
         pieces.RemoveAll(p => p.Deg >= FlushDeg);
         double total = pieces.Sum(p => p.LengthMm);
-        var sharp = pieces.Where(p => p.Deg < SharpEdgeDeg).ToList();
-
-        // Sharp pieces that share a corner are one stretch.
-        var stretch = Enumerable.Range(0, sharp.Count).ToArray();
-        int Root(int e)
+        // Pieces under an angle that share a corner are one stretch; the longest, and the piece of it
+        // nearest the middle of all of it.
+        (int Count, double LongestMm, Vector3? At) Stretches(double under)
         {
-            while (stretch[e] != e) e = stretch[e] = stretch[stretch[e]];
-            return e;
-        }
-
-        var atCorner = new Dictionary<int, int>();
-        for (int e = 0; e < sharp.Count; e++)
-            foreach (int corner in new[] { sharp[e].A, sharp[e].B })
+            var sharp = pieces.Where(p => p.Deg < under).ToList();
+            var stretch = Enumerable.Range(0, sharp.Count).ToArray();
+            int Root(int e)
             {
-                if (atCorner.TryGetValue(corner, out int other)) stretch[Root(e)] = Root(other);
-                else atCorner[corner] = e;
+                while (stretch[e] != e) e = stretch[e] = stretch[stretch[e]];
+                return e;
             }
 
-        var stretches = Enumerable.Range(0, sharp.Count).GroupBy(Root)
-            .Select(members => (Mm: members.Sum(e => sharp[e].LengthMm), Members: members.ToList()))
-            .Where(s => s.Mm >= SharpStretchLeastMm)
-            .OrderByDescending(s => s.Mm).ToList();
+            var atCorner = new Dictionary<int, int>();
+            for (int e = 0; e < sharp.Count; e++)
+                foreach (int corner in new[] { sharp[e].A, sharp[e].B })
+                {
+                    if (atCorner.TryGetValue(corner, out int other)) stretch[Root(e)] = Root(other);
+                    else atCorner[corner] = e;
+                }
 
-        // The middle of a stretch: the piece of it nearest the middle of all of it.
-        Vector3 Mid(int e) => (vs[sharp[e].A] + vs[sharp[e].B]) / 2.0;
-        Vector3? longestAt = null;
-        if (stretches.Count > 0)
-        {
+            var stretches = Enumerable.Range(0, sharp.Count).GroupBy(Root)
+                .Select(members => (Mm: members.Sum(e => sharp[e].LengthMm), Members: members.ToList()))
+                .Where(run => run.Mm >= SharpStretchLeastMm)
+                .OrderByDescending(run => run.Mm).ToList();
+            if (stretches.Count == 0) return (0, 0.0, null);
+
+            Vector3 Mid(int e) => (vs[sharp[e].A] + vs[sharp[e].B]) / 2.0;
             var members = stretches[0].Members;
             var middle = Vector3.Zero;
             foreach (int e in members) middle += Mid(e) * (sharp[e].LengthMm / stretches[0].Mm);
-            longestAt = Mid(members.MinBy(e => Mid(e).DistanceSquared(middle)));
+            return (stretches.Count, stretches[0].Mm, Mid(members.MinBy(e => Mid(e).DistanceSquared(middle))));
         }
+
+        var under45 = Stretches(SharpEdgeDeg);
+        var under60 = Stretches(KeenEdgeDeg);
 
         // The smallest angle a millimetre of the curve is at or under, so one stray piece does not set it.
         var ordered = pieces.OrderBy(p => p.Deg).ToList();
@@ -214,16 +216,19 @@ public partial class PartingScorecard
             ["under60Pct"] = total > 0.0 ? R1(100.0 * Under(KeenEdgeDeg) / total) : null,
             ["under45OnSideWallMm"] = R1(Under(SharpEdgeDeg, false)),
             ["under45OnTopOrBaseMm"] = R1(Under(SharpEdgeDeg, true)),
-            ["stretchesUnder45"] = stretches.Count,
-            ["longestUnder45Mm"] = R1(stretches.Count > 0 ? stretches[0].Mm : 0.0),
-            ["longestUnder45At"] = longestAt is { } at ? Where(at) : null,
+            ["stretchesUnder45"] = under45.Count,
+            ["longestUnder45Mm"] = R1(under45.LongestMm),
+            ["longestUnder45At"] = under45.At is { } at ? Where(at) : null,
+            ["stretchesUnder60"] = under60.Count,
+            ["longestUnder60Mm"] = R1(under60.LongestMm),
+            ["longestUnder60At"] = under60.At is { } there ? Where(there) : null,
 
             // Length of the curve by the angle of the edge, in steps of 15° up to 180°.
             ["lengthByAngleMm"] = Enumerable.Range(0, 12)
                 .Select(band => R1(pieces.Where(p => Math.Min(11, (int)(p.Deg / 15.0)) == band).Sum(p => p.LengthMm))).ToArray(),
         };
 
-        return (card, sharp.Select(p => new SharpEdge(vs[p.A], vs[p.B], p.Deg)).ToList());
+        return (card, pieces.Where(p => p.Deg < KeenEdgeDeg).Select(p => new SharpEdge(vs[p.A], vs[p.B], p.Deg)).ToList());
     }
 
     /// <summary>The line under a picture: the sharpest the exit curve gets and how much of it is sharp.</summary>
@@ -232,7 +237,7 @@ public partial class PartingScorecard
         if (card is null || card["smallestOver1MmDeg"] is not double least) return "exit curve not found";
 
         return FormattableString.Invariant(
-            $"knife edge: sharpest {least:0}°, under 45° along {Get(card, "under45Mm"):0} mm ({Get(card, "under45Pct"):0}% of the exit curve), under 30° along {Get(card, "under30Mm"):0} mm");
+            $"knife edge: sharpest {least:0}°, under 60° along {Get(card, "under60Mm"):0} mm ({Get(card, "under60Pct"):0}% of the exit curve), under 45° {Get(card, "under45Mm"):0} mm, under 30° {Get(card, "under30Mm"):0} mm");
     }
 
     /// <summary>
@@ -258,20 +263,25 @@ public partial class PartingScorecard
         return alongUp > alongSide ? ("from above", views[2].Look, views[2].Up) : ("edge on, along the split", views[1].Look, views[1].Up);
     }
 
-    /// <summary>Draws the sharp pieces of the exit curve over a picture, edged in black so they stand off any colour: thin under 45°, thick under 30°.</summary>
+    /// <summary>
+    /// Draws the pieces of the exit curve under 60° over a picture, edged in black so they stand off
+    /// any colour: orange from 45° to 60°, yellow under 45°, yellow and thick under 30°.
+    /// </summary>
     private static void MarkSharp(Raster raster, Camera camera, IReadOnlyList<SharpEdge> sharp, Func<Vector3, Vector3>? moved = null)
     {
         Vector3 At(Vector3 p) => moved is null ? p : moved(p);
 
-        // Every edging first, so no piece's edging is laid over its neighbour's colour.
+        // Every edging first, so no piece's edging is laid over its neighbour's colour; then the
+        // blunter pieces, so the sharper are on top where they meet.
         foreach (var edge in sharp)
             MeshRasterizer.DrawPolyline(raster, camera, [At(edge.A), At(edge.B)], false, MarkSharpEdging,
                 Options with { LineWidthPx = edge.Deg < BladeDeg ? 7.0 : 4.4, OccludedAlpha = 0.0 });
-        foreach (var edge in sharp)
-            MeshRasterizer.DrawPolyline(raster, camera, [At(edge.A), At(edge.B)], false, MarkSharpColour,
+        foreach (var edge in sharp.OrderByDescending(e => e.Deg))
+            MeshRasterizer.DrawPolyline(raster, camera, [At(edge.A), At(edge.B)], false, edge.Deg < SharpEdgeDeg ? MarkSharpColour : MarkKeenColour,
                 Options with { LineWidthPx = edge.Deg < BladeDeg ? 4.6 : 2.0, OccludedAlpha = 0.35 });
     }
 
+    private static readonly Rgb MarkKeenColour = new(255, 140, 0);
     private static readonly Rgb MarkSharpColour = new(255, 236, 0);
     private static readonly Rgb MarkSharpEdging = new(0, 0, 0);
 }

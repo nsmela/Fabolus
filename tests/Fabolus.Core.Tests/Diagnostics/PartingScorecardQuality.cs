@@ -480,6 +480,9 @@ public partial class PartingScorecard
         public string Note { get; set; } = "";
         public string EdgeNote { get; set; } = "";
 
+        /// <summary>Where the half is thinnest along the pull, for the picture.</summary>
+        public ThinEndMark? ThinEnd { get; set; }
+
         public void Dispose() => Index.Dispose();
     }
 
@@ -1735,6 +1738,8 @@ public partial class PartingScorecard
                 var (exit, sharp) = ExitOf(half.Mesh, half.Kind);
                 half.Exit = exit;
                 half.Sharp = sharp;
+                var thinEnd = ThinEndCard(half.Mesh, half.Index, half.Kind, axis, _mouldEnds.Min, _mouldEnds.Max, _wallMm, out var thinEndMark);
+                half.ThinEnd = thinEndMark;
 
                 var card = new Dictionary<string, object?>
                 {
@@ -1750,6 +1755,7 @@ public partial class PartingScorecard
                     ["land"] = LandCard(half, edges, line),
                     ["holes"] = HolesCard(half, edges),
                     ["exit"] = exit,
+                    ["thinEnd"] = thinEnd,
                 };
                 cards.Add(card);
                 half.Note = NoteOf(card);
@@ -1812,7 +1818,7 @@ public partial class PartingScorecard
     {
         var stand = (Dictionary<string, object?>)card["standUp"]!;
         string standing = stand["tippingDeg"] is double tips ? FormattableString.Invariant($"tips at {tips:0}°") : "nothing flat to stand on";
-        return $"{standing} · {ExitNote(card["exit"] as Dictionary<string, object?>)}";
+        return $"{standing} · {ThinEndNote(card["thinEnd"] as Dictionary<string, object?>)} · {ExitNote(card["exit"] as Dictionary<string, object?>)}";
     }
 
     // ==================================================================== the line alone
