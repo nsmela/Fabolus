@@ -56,7 +56,9 @@ half alone, from its mating side and across its thickness.
 | [s-03](attempts/s-03-along-the-block-as-saved/notes.md) | the surface run along the block away from the line, on the moulds as saved | yes |
 | [s-04](attempts/s-04-rebuilt-at-2-mm-and-the-crumbs/notes.md) | moulds built again at 2 mm; the crumbs the first cut leaves, and where they come from | yes (crumbs cleared) |
 | [s-05](attempts/s-05-rebuilt-at-the-decided-wall/notes.md) | the same at the chosen wall | yes: the state after the first stage of surface work |
-| [s-06](attempts/s-06-kept-in-from-the-walls/notes.md) | the surface kept in from the mould's walls, two versions | no |
+| [s-06](attempts/s-06-kept-in-from-the-walls/notes.md) | the surface kept in from the mould's walls, two versions | no (the option since taken out of the code) |
+| [s-07](attempts/s-07-a-slope-at-the-line-at-the-decided-wall/notes.md) | a slope asked where the surface leaves the line, so each half has an edge of 75 degrees against its cavity and not a film of mould over the skin; eased out over 4 mm, given back over 6, and held back where the mould has little room round the line ([rebuilt at 2 mm](attempts/s-07-a-slope-at-the-line-rebuilt-at-2-mm/notes.md), [as saved](attempts/s-07-a-slope-at-the-line-as-saved/notes.md)) | yes; chin's lower half still shows a band, and larynx_small is not helped |
+| [s-08](attempts/s-08-chins-lower-half-pulled-square-at-the-decided-wall/notes.md) | chin's lower half, the one half that is still a wedge: a straight run past the body's ends, the pull turned square to the mould, and the two rules behind its dimples ([rebuilt at 2 mm](attempts/s-08-chins-lower-half-pulled-square-rebuilt-at-2-mm/notes.md), [as saved](attempts/s-08-chins-lower-half-pulled-square-as-saved/notes.md)) | no: each cures chin at another body's cost |
 
 ## The goal
 
