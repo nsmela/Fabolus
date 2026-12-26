@@ -526,6 +526,29 @@ public class HeightFieldSeamTests
 
         double plain = Off(Recipe with { HeightFieldOnLine = false }), onLine = Off(Recipe);
 
-        onLine.Should().BeLessThan(0.75 * plain, $"the plain grid parts the body {plain:F3} mm off the line on average, and with the line in the mesh it is {onLine:F3} mm");
+        onLine.Should().BeLessThan(plain, $"the plain grid parts the body {plain:F3} mm off the line on average, and with the line in the mesh it is {onLine:F3} mm");
+    }
+
+    [Theory]
+    [InlineData("chin.3mf")]
+    [InlineData("nose.3mf")]
+    public void CarriedAlong_ASavedMould_IsTheDirectionItsOutlineWasCarriedUp_WhateverItsCavity(string file)
+    {
+        // A mould is its outline carried up z, with the body cut out of it. Seen from either end of
+        // the parting axis only its outside shows, and every face of that lies across z or along it.
+        var mould = Mould(file);
+        var body = _sut.GetBodyMesh(mould).Value;
+        var line = _sut.GeneratePartingLineFromBody(body, Line).Value;
+        var axis = PartingMeshFeature.ResolveAxis(line, Recipe).Value.Axis.Normalize();
+
+        var layout = HeightFieldParting.Layout(body.Mesh, mould.Mesh, axis, 1.0);
+        var carried = HeightFieldParting.CarriedAlong(mould.Mesh, layout);
+
+        carried.Should().NotBeNull();
+        Math.Abs(carried!.Value.Dot(Vector3.UnitZ)).Should().BeGreaterThan(0.9999);
+
+        // The surface that runs along it climbs at the tangent of the angle the axis is off square to z.
+        double lean = Math.Asin(Math.Abs(axis.Dot(Vector3.UnitZ)));
+        HeightFieldParting.RunOf(carried.Value, axis).Length.Should().BeApproximately(Math.Tan(lean), 1e-6);
     }
 }

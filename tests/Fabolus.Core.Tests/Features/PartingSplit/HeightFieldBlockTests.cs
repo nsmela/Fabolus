@@ -1,0 +1,128 @@
+using Fabolus.Core.Geometry;
+using FluentAssertions;
+using Xunit;
+
+namespace Fabolus.Core.Tests.Features.PartingSplit;
+
+/// <summary>
+/// The height-field surface shaped by the block its mould was cut from
+/// (<see cref="HeightFieldOptions.LeaveSquare"/>), on the solver alone: an open grid held along one
+/// side, nothing of a body anywhere.
+/// </summary>
+public class HeightFieldBlockTests
+{
+    [Fact]
+    public void Solve_ToldWhereTheMouldEnds_ComesUpToThatEdgeLevel_WhateverHoldsTheSurfaceBeyondIt()
+    {
+        // Held at nought along one side of the grid and ten millimetres up along the other, the
+        // membrane is a ramp between them. A mould that stands over the first half only makes the
+        // ramp no business of the surface there: all of the climb is beyond the mould.
+        int nu = 49, nv = 17;
+        var layout = new HeightFieldGrid
+        {
+            Axis = Vector3.UnitZ, U = Vector3.UnitX, V = Vector3.UnitY, U0 = 0.0, V0 = 0.0, Cell = 1.0,
+            Nu = nu, Nv = nv, Heights = new double[nu * nv],
+        };
+
+        var top = new double[nu * nv];
+        var bottom = new double[nu * nv];
+        var mouldLow = new double[nu * nv];
+        var mouldHigh = new double[nu * nv];
+        Array.Fill(top, double.PositiveInfinity);
+        Array.Fill(bottom, double.NegativeInfinity);
+        for (int j = 0; j < nv; j++)
+        {
+            top[j * nu] = bottom[j * nu] = 0.0;
+            top[(j * nu) + nu - 1] = bottom[(j * nu) + nu - 1] = 10.0;
+            for (int i = 0; i < nu; i++)
+            {
+                mouldLow[(j * nu) + i] = i <= 24 ? -50.0 : double.PositiveInfinity;
+                mouldHigh[(j * nu) + i] = i <= 24 ? 50.0 : double.NegativeInfinity;
+            }
+        }
+
+        var ramp = HeightFieldParting.Solve(
+            layout, new HeightFieldLimits { Top = top, Bottom = bottom }, HeightFieldOptions.Default, start: 0.0);
+        var square = HeightFieldParting.Solve(
+            layout, new HeightFieldLimits { Top = top, Bottom = bottom, MouldLow = mouldLow, MouldHigh = mouldHigh },
+            HeightFieldOptions.Default, start: 0.0);
+
+        int row = nv / 2;
+        ramp.Heights[(row * nu) + 24].Should().BeApproximately(5.0, 0.05);
+        square.Heights[(row * nu) + 24].Should().BeLessThan(0.2);
+        square.Heights[(row * nu) + 12].Should().BeLessThan(0.1);
+        square.Heights[(row * nu) + nu - 1].Should().Be(10.0);
+    }
+
+    [Fact]
+    public void Solve_ToldTheSlopeTheSurfaceRunsAt_LiesOnThatSlopeFromWhatHoldsIt_AndMeetsTheMouldsEdgeOnIt()
+    {
+        // The first column held at nought and nothing anywhere else. Told to run at a slope, the free
+        // surface is a plane at that slope from the held column on, and it is the same plane whether
+        // or not the mould ends part of the way across: where the mould ends is no reason to turn.
+        int nu = 49, nv = 17;
+        var layout = new HeightFieldGrid
+        {
+            Axis = Vector3.UnitZ, U = Vector3.UnitX, V = Vector3.UnitY, U0 = 0.0, V0 = 0.0, Cell = 1.0,
+            Nu = nu, Nv = nv, Heights = new double[nu * nv],
+        };
+
+        var top = new double[nu * nv];
+        var bottom = new double[nu * nv];
+        var mouldLow = new double[nu * nv];
+        var mouldHigh = new double[nu * nv];
+        Array.Fill(top, double.PositiveInfinity);
+        Array.Fill(bottom, double.NegativeInfinity);
+        for (int j = 0; j < nv; j++)
+        {
+            top[j * nu] = bottom[j * nu] = 0.0;
+            for (int i = 0; i < nu; i++)
+            {
+                mouldLow[(j * nu) + i] = -50.0;
+                mouldHigh[(j * nu) + i] = i <= 24 ? 50.0 : -60.0;
+            }
+        }
+
+        var open = HeightFieldParting.Solve(
+            layout, new HeightFieldLimits { Top = top, Bottom = bottom, RunU = 0.4, RunV = -0.1 },
+            HeightFieldOptions.Default, start: 0.0);
+        var ended = HeightFieldParting.Solve(
+            layout, new HeightFieldLimits { Top = top, Bottom = bottom, MouldLow = mouldLow, MouldHigh = mouldHigh, RunU = 0.4, RunV = -0.1 },
+            HeightFieldOptions.Default, start: 0.0);
+
+        // Held along a whole column, the surface cannot also fall along that column: across the rows
+        // it stays as the held column is, and it climbs away from it at the slope asked.
+        int row = nv / 2;
+        for (int i = 0; i <= 24; i += 4)
+        {
+            open.Heights[(row * nu) + i].Should().BeApproximately(0.4 * i, 0.05, $"{i} mm from the held column");
+            ended.Heights[(row * nu) + i].Should().BeApproximately(0.4 * i, 0.05, $"{i} mm from the held column, in the mould");
+        }
+    }
+
+    [Fact]
+    public void RunOf_ABlock_IsTheLesserSlope_AlongTheBlockWhenTheAxisLiesAcrossIt_AndAcrossItWhenTheAxisLiesAlong()
+    {
+        // A block carried up z. An axis 25 degrees off square to it: the surface that runs along the
+        // block climbs at the tangent of that, toward the side the axis leans from.
+        double lean = 25.0 * Math.PI / 180.0;
+        var across = new Vector3(Math.Cos(lean), 0.0, Math.Sin(lean));
+        var run = HeightFieldParting.RunOf(Vector3.UnitZ, across);
+        run.Length.Should().BeApproximately(Math.Tan(lean), 1e-9);
+        run.Dot(across).Should().BeApproximately(0.0, 1e-9);
+
+        // A step that way across the axis, and up the axis by the slope, is a step straight up the block.
+        var step = run.Normalize() + (across * run.Length);
+        step.Normalize().Dot(Vector3.UnitZ).Should().BeApproximately(1.0, 1e-9);
+
+        // An axis 25 degrees off the block's own direction: the surface that lies across the block.
+        var along = new Vector3(Math.Sin(lean), 0.0, Math.Cos(lean));
+        run = HeightFieldParting.RunOf(Vector3.UnitZ, along);
+        run.Length.Should().BeApproximately(Math.Tan(lean), 1e-9);
+        step = run.Normalize() + (along * run.Length);
+        step.Dot(Vector3.UnitZ).Should().BeApproximately(0.0, 1e-9);
+
+        HeightFieldParting.RunOf(Vector3.UnitZ, Vector3.UnitX).Length.Should().Be(0.0);
+        HeightFieldParting.RunOf(Vector3.UnitZ, Vector3.UnitZ).Length.Should().Be(0.0);
+    }
+}

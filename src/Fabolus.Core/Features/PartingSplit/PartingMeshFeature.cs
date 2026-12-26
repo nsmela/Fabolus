@@ -1317,7 +1317,6 @@ public sealed class PartingMeshFeature
         LaunchDeg = parameters.HeightFieldLaunchDeg,
         LaunchReachMm = parameters.HeightFieldLaunchReachMm,
         WallMm = parameters.HeightFieldWallMm,
-        SettleRadiusMm = parameters.HeightFieldSettleRadiusMm,
         LeaveSquare = parameters.HeightFieldLeaveSquare,
     };
 
@@ -1391,9 +1390,13 @@ public sealed class PartingMeshFeature
     /// </para>
     ///
     /// <para>
-    /// There is no speck correction either. Sinking the flange along the body's normals, which is
-    /// what <see cref="CutClear"/> does, would leave a surface that is no longer a height field, and
-    /// the whole of this route rests on its being one. A cut that leaves specks is refused.
+    /// Specks are cleared as the severed route clears them, and by the same measures: where the cut
+    /// leaves one, the surface round it is moved into the body's cavity and the mould is cut again
+    /// (<see cref="CutClearHeightField"/>). The one difference is the way the surface is moved. Sinking
+    /// it along the body's normals, which is what <see cref="CutClear"/> does to a flange, would leave
+    /// a surface that is no longer a height field, and the whole of this route rests on its being one;
+    /// here every point moves along the axis and nowhere else. A cut that still leaves specks after
+    /// that is refused, and how many were cleared is in the report.
     /// </para>
     /// </summary>
     /// <param name="parameters">Resolved - see <see cref="ResolveAxis"/>.</param>
@@ -1405,27 +1408,141 @@ public sealed class PartingMeshFeature
 
         var verifier = new PartingSplitVerifier(_engine, _parting);
 
-        var kerf = HeightFieldParting.Slab(_engine, surface, parameters.Axis, parameters.Depth);
-        if (kerf.IsFailure) return kerf.Error;
+        var cleared = CutClearHeightField(mould, surface, body, parameters, verifier.CheckCutter);
+        if (cleared.IsFailure) return cleared.Error;
+        var (components, kerf, cut, specksCleared) = cleared.Value;
 
-        var clean = verifier.CheckCutter(kerf.Value);
-        if (clean.IsFailure) return clean.Error;
-
-        var halves = HeightFieldHalves(mould, surface, parameters, verifier.CheckCutter);
-        if (halves.IsFailure) return halves.Error;
-
-        var lower = _engine.Evaluators.SeparateComponents(halves.Value.Lower);
-        if (lower.IsFailure) return lower.Error;
-        var upper = _engine.Evaluators.SeparateComponents(halves.Value.Upper);
-        if (upper.IsFailure) return upper.Error;
-
-        IReadOnlyList<IMesh> components = [.. lower.Value, .. upper.Value];
-        var report = verifier.CheckPieces(mould, body, surface, kerf.Value, components, parameters.Axis.Normalize());
+        var report = verifier.CheckPieces(mould, body, cut, kerf, components, parameters.Axis.Normalize());
         if (report.IsFailure) return report.Error;
 
         // Exactly two by now, biggest first, as the severed route names them.
         var pieces = PartingPieces.Substantial(components);
-        return new VerifiedParting(pieces[0], pieces[1], report.Value);
+        return new VerifiedParting(pieces[0], pieces[1], report.Value with { SpecksCleared = specksCleared });
+    }
+
+    /// <summary>How far apart, in mm, the places are that <see cref="SinkHeightFieldAround"/> tries along the axis for one inside the body.</summary>
+    private const double SinkStepMm = 0.05;
+
+    /// <summary>
+    /// Cuts the mould with a height-field surface's two tools, and where that leaves specks, moves the
+    /// surface round them into the body's cavity and cuts again - <see cref="CutClear"/> for a surface
+    /// that has to stay a height field, with the same number of passes, the same reach round a speck
+    /// and the same depth into the body.
+    ///
+    /// <para>
+    /// A speck here is what it is there: mould shut off between the cut and a face of the body the
+    /// surface runs along. The surface crosses the body's skin near the line, it is made of facets a
+    /// millimetre across, and the skin has relief finer than that, so within a cell of the line a
+    /// facet can pass over a rise of the skin it should have passed under. What is caught between them
+    /// is under the surface and so in the lower half, with the body between it and the rest of that
+    /// half. Moved down into the body there, the surface passes under it instead, and it is part of
+    /// the upper half, which is the half that skin is cast against.
+    /// </para>
+    /// </summary>
+    /// <param name="admit">Asked of the kerf and of both tools on every pass, the ones built from a moved surface as much as the first.</param>
+    /// <returns>Everything the cut left, the kerf and the surface that made it, and how many specks moving the surface cleared.</returns>
+    internal Result<(IReadOnlyList<IMesh> Components, IMesh Kerf, IMesh Surface, int SpecksCleared)> CutClearHeightField(
+        MouldMesh mould, IMesh surface, BodyMesh body, PartingMeshParameters parameters, Func<IMesh, Result>? admit = null)
+    {
+        var axis = parameters.Axis.Normalize();
+        int first = -1;
+        for (int pass = 0; ; pass++)
+        {
+            var kerf = HeightFieldParting.Slab(_engine, surface, axis, parameters.Depth);
+            if (kerf.IsFailure) return kerf.Error;
+
+            if (admit is not null)
+            {
+                var admitted = admit(kerf.Value);
+                if (admitted.IsFailure) return admitted.Error;
+            }
+
+            var halves = HeightFieldHalves(mould, surface, parameters, admit);
+            if (halves.IsFailure) return halves.Error;
+
+            var lower = _engine.Evaluators.SeparateComponents(halves.Value.Lower);
+            if (lower.IsFailure) return lower.Error;
+            var upper = _engine.Evaluators.SeparateComponents(halves.Value.Upper);
+            if (upper.IsFailure) return upper.Error;
+
+            IReadOnlyList<IMesh> components = [.. lower.Value, .. upper.Value];
+            var under = lower.Value.Where(PartingPieces.IsSpeck).ToList();
+            var over = upper.Value.Where(PartingPieces.IsSpeck).ToList();
+            int specks = under.Count + over.Count;
+            if (first < 0) first = specks;
+
+            // As in CutClear: a cut that did not sever is not one that moving the surface into the
+            // cavity can fix.
+            if (specks == 0 || pass == SpeckPasses || PartingPieces.Substantial(components).Count < 2)
+                return (components, kerf.Value, surface, Math.Max(0, first - specks));
+
+            var sunk = SinkHeightFieldAround(surface, body, under, over, axis, parameters.Depth);
+            if (sunk.IsFailure) return sunk.Error;
+            if (sunk.Value.Moved == 0) return (components, kerf.Value, surface, Math.Max(0, first - specks));
+            surface = sunk.Value.Surface;
+        }
+    }
+
+    /// <summary>
+    /// The height-field surface with every point within <see cref="SpeckReachMm"/> of a speck that
+    /// skims the body - just outside it, or inside but within the cut's reach - moved along the axis
+    /// to the nearest place that is inside the body by the cut's depth and a margin: down, when the
+    /// speck it is nearest was left in the lower half, and up when it was left in the upper. A point
+    /// with no such place within reach is left where it is.
+    ///
+    /// <para>
+    /// The same points <see cref="SinkFlangeAround"/> would move and as far into the body, but along
+    /// the axis only, so the surface still has one height over every point.
+    /// </para>
+    /// </summary>
+    /// <param name="under">The specks the cut left in the lower half.</param>
+    /// <param name="over">The specks it left in the upper half.</param>
+    internal Result<(IMesh Surface, int Moved)> SinkHeightFieldAround(
+        IMesh surface, BodyMesh body, IReadOnlyList<IMesh> under, IReadOnlyList<IMesh> over, Vector3 axis, double depth)
+    {
+        var index = _engine.Spatial.IndexFor(body.Mesh);
+        if (index.IsFailure) return index.Error;
+
+        axis = axis.Normalize();
+        var below = under.SelectMany(s => s.Vertices).ToList();
+        var above = over.SelectMany(s => s.Vertices).ToList();
+        double sink = depth + SinkMarginMm;
+        var vertices = surface.Vertices.ToBuilder();
+        int moved = 0;
+
+        static double Nearest(List<Vector3> points, Vector3 to)
+        {
+            double least = double.PositiveInfinity;
+            foreach (var p in points) least = Math.Min(least, p.DistanceSquared(to));
+            return Math.Sqrt(least);
+        }
+
+        for (int i = 0; i < vertices.Count; i++)
+        {
+            var v = vertices[i];
+            double toBelow = Nearest(below, v), toAbove = Nearest(above, v);
+            if (Math.Min(toBelow, toAbove) > SpeckReachMm) continue;
+
+            double distance = index.Value.SignedDistance(v);
+            if (distance > SkimMm || distance < -sink) continue;
+
+            double way = toBelow <= toAbove ? -1.0 : 1.0;
+            for (double step = SinkStepMm; step <= SpeckReachMm + (0.5 * SinkStepMm); step += SinkStepMm)
+            {
+                var at = v + (axis * (way * step));
+                if (index.Value.SignedDistance(at) > -sink) continue;
+
+                vertices[i] = at;
+                moved++;
+                break;
+            }
+        }
+
+        if (moved == 0) return (surface, 0);
+
+        var rebuilt = _engine.CreateMesh(vertices.ToImmutable(), surface.Triangles, surface.Metadata);
+        if (rebuilt.IsFailure) return rebuilt.Error;
+        return (rebuilt.Value, moved);
     }
 
     /// <summary>
@@ -2432,34 +2549,21 @@ public sealed record PartingMeshParameters
     public double HeightFieldWallMm { get; init; }
 
     /// <summary>
-    /// The radius, in mm, of the bend by which the height-field surface settles toward level as it
-    /// leaves the parting line. Zero, the default, asks for none, and the surface is the one a recipe
-    /// from before this replays: it carries the line's height out to the mould's wall wherever the line
-    /// keeps that height for longer than the wall is wide.
+    /// Whether the height-field surface is shaped by the block the mould was cut from. False, the
+    /// default, is the surface a recipe from before this replays: one membrane over the box round the
+    /// mould's footprint, pulled by what lies past the mould as much as by what lies in it, and level
+    /// across the parting axis wherever nothing bends it.
     ///
     /// <para>
-    /// With a radius, the surface outside the body curves toward the middle height of the line and
-    /// lies level once it is there, so that past that distance the mating face of each half is a flat
-    /// face across the pull, however wide the mould's wall. A stretch of line a height d off that
-    /// level is left at a slope of sqrt(2 d / radius), and the face is level sqrt(2 d radius) from it:
-    /// a smaller radius is a flatter face reached sooner and a steeper climb to the line.
-    /// </para>
-    /// </summary>
-    public double HeightFieldSettleRadiusMm { get; init; }
-
-    /// <summary>
-    /// Whether the height-field surface meets the mould's outer faces square. False, the default, is
-    /// the surface a recipe from before this replays: one membrane over the box round the mould's
-    /// footprint, pulled by what lies past the mould as much as by what lies in it, and level across
-    /// the parting axis wherever nothing bends it.
-    ///
-    /// <para>
-    /// The difference shows where the body stands tilted in its block, so that the parting axis leans
-    /// against the block's own. Level across the axis, the mating face cuts the block on the slant:
-    /// each half runs out to a thin end at one end of the block, and where the face is still climbing
-    /// when it gets there, to a knife edge. True, the face is asked to come up to each outer face of
-    /// the block square to it - straight across to the side walls, and along the block toward its
-    /// ends - and nothing past the block has a say in it. See <see cref="HeightFieldOptions.LeaveSquare"/>.
+    /// The difference shows where the body stands tilted in its block, so that the parting axis is
+    /// not square to the direction the mould's outline was carried along. Level across the axis, the
+    /// mating face cuts the block on the slant: it meets the block's two flat ends at the angle of
+    /// the tilt, and each half runs out to a thin end at one end of the block, the longer the thicker
+    /// the mould's wall. True, the face runs along the block wherever nothing bends it, so it meets
+    /// both flat ends square and each half is as thick at one end of the block as at the other; and
+    /// the mould's own faces are the edge of the surface, so nothing past them has a say in it. A
+    /// mould that is not an outline carried along one direction gets only the second of those. See
+    /// <see cref="HeightFieldOptions.LeaveSquare"/>.
     /// </para>
     /// </summary>
     public bool HeightFieldLeaveSquare { get; init; }

@@ -88,17 +88,8 @@ internal sealed class HeightFieldSeam
     /// <summary>The radius, in mm, the body's normal at a point of the line is averaged over.</summary>
     private const double NormalReachMm = 2.0;
 
-    // EXPERIMENT - to be removed before this is committed.
-    private static string Experiment => Environment.GetEnvironmentVariable("FABOLUS_SEAM_BAND") ?? "";
-
-    // EXPERIMENT - to be removed before this is committed.
-    internal static Action<Vector3, double, double, byte>? AstrayLog;
-
     /// <summary>How far on the wrong side of a skin, in mm, the finished surface may lie beside the line before the line is let go there.</summary>
     private const double AstrayMm = 0.03;
-
-    /// <summary>How squarely a face of a skin has to face the surface, as the cosine of the angle between its normal and the axis, to be held up against it.</summary>
-    private const double AstrayFacing = 0.1;
 
     /// <summary>How far from the line, in cells, the finished surface is held up against the skins.</summary>
     private const double AstrayReachCells = 2.0;
@@ -332,7 +323,6 @@ internal sealed class HeightFieldSeam
         int nu = _layout.Nu, nv = _layout.Nv;
         double cell = _layout.Cell, u0 = _layout.U0, v0 = _layout.V0;
         double reach = SkinReachCells * cell;
-        if (Experiment.Contains("noskin")) reach = -1.0;
 
         var buried = new List<bool[]>();
         var nearest = new Dictionary<int, (double Away, int Loop, int Segment, double Z)>();
@@ -488,7 +478,6 @@ internal sealed class HeightFieldSeam
 
         void Cut(int node, int link, double length, double height)
         {
-            if (Experiment.Contains("nocut")) return;
             if (node < 0 || node >= count || length <= 0.0) return;
             int at = (4 * node) + link;
             if (cutLength[at] > 0.0 && cutLength[at] <= length) return;
@@ -576,20 +565,12 @@ internal sealed class HeightFieldSeam
                 limits.Top[n] = limits.Bottom[n] = a.Z + (_nearT[n] * (b.Z - a.Z));
                 Ring[n] = true;
             }
-            else if (Experiment.Contains("exact") && !_loose[n])
-            {
-                // Read at the node, and given back whatever of the margin this close to the line is
-                // more than its share of the distance, since the solve takes the whole margin off.
-                double back = Math.Max(0.0, _inside - (ClearPerMm * _near[n]));
-                limits.Top[n] = _columnTop[n] + back;
-                limits.Bottom[n] = _columnBottom[n] - back;
-            }
             else if (!_loose[n])
             {
                 // The skins stay as the grid has them, over the cells round the node, so that no
                 // facet crosses one. Only the margin kept clear of them is eased toward the line: the
                 // solve takes the whole of it off, so what is not wanted here is given back first.
-                double clear = Experiment.Contains("fullmargin") ? _inside : Math.Clamp(ClearPerMm * (_near[n] - cell), LeastClearMm, Math.Max(_inside, LeastClearMm));
+                double clear = Math.Clamp(ClearPerMm * (_near[n] - cell), LeastClearMm, Math.Max(_inside, LeastClearMm));
                 double ease = Math.Max(0.0, _inside - clear);
                 bool under = !double.IsPositiveInfinity(limits.Top[n]), over = !double.IsNegativeInfinity(limits.Bottom[n]);
                 if (!(under && over) || limits.Top[n] > limits.Bottom[n])
@@ -610,7 +591,7 @@ internal sealed class HeightFieldSeam
         {
             Top = limits.Top, Bottom = limits.Bottom, LeanU = leanU, LeanV = leanV,
             CutLength = cutLength, CutHeight = cutHeight, WallLow = limits.WallLow, WallHigh = limits.WallHigh,
-            MouldLow = limits.MouldLow, MouldHigh = limits.MouldHigh, ExitLow = limits.ExitLow, ExitHigh = limits.ExitHigh,
+            MouldLow = limits.MouldLow, MouldHigh = limits.MouldHigh, RunU = limits.RunU, RunV = limits.RunV,
         };
     }
 
@@ -624,7 +605,7 @@ internal sealed class HeightFieldSeam
     {
         int nu = _layout.Nu, nv = _layout.Nv, count = nu * nv;
         double snap = SnapCells * _layout.Cell;
-        if (_chains.Count == 0 || Experiment.Contains("nomesh")) return Carrying(solved, solved.Heights, null);
+        if (_chains.Count == 0) return Carrying(solved, solved.Heights, null);
         var triangulation = new HeightFieldTriangulation(nu, nv, _layout.U0, _layout.V0, _layout.Cell);
         var heights = new List<double>(solved.Heights);
 
@@ -743,7 +724,8 @@ internal sealed class HeightFieldSeam
                 }
         }
 
-        void Check(Vector3 point, byte skin, double facingCos)
+        bool skipEdgeOn = Environment.GetEnvironmentVariable("FABOLUS_TMP_ASTRAY") == "v3"; // TEMPORARY
+        void Check(Vector3 point, byte skin, double facing)
         {
             double u = point.Dot(_layout.U), v = point.Dot(_layout.V);
             int i = (int)Math.Floor((u - u0) / cell), j = (int)Math.Floor((v - v0) / cell);
@@ -765,9 +747,7 @@ internal sealed class HeightFieldSeam
 
                 double h = (wa * mesh.H[a]) + (wb * mesh.H[b]) + (wc * mesh.H[c]), z = point.Dot(_layout.Axis);
                 double wrong = skin == HeightFieldParting.Top ? h - z : z - h;
-                if (wrong > 0.01) AstrayLog?.Invoke(point, wrong, facingCos, skin);
-                bool faces = skin == HeightFieldParting.Top ? facingCos > AstrayFacing : facingCos < -AstrayFacing;
-                if (faces && wrong > AstrayMm)
+                if (wrong > AstrayMm && !(skipEdgeOn && Math.Abs(facing) <= 0.1))
                 {
                     var stations = _chains[_nearChain[node]];
                     Station from = stations[_nearSegment[node]], to = stations[(_nearSegment[node] + 1) % stations.Length];
@@ -784,12 +764,12 @@ internal sealed class HeightFieldSeam
         {
             if (skins[f] != HeightFieldParting.Top && skins[f] != HeightFieldParting.Bottom) continue;
 
-            // Only skin that faces the surface can have mould shut in between it and the surface: the
-            // upper skin where it faces up the axis, the lower where it faces down. Under a lip that
-            // overhangs the line the surface is over upper skin that faces down, and the mould there
-            // is open to the rest of its half.
+            // Whichever way the skin faces. Under a lip that overhangs the line the surface lies over
+            // upper skin that faces down, and the mould between them is open to the rest of its half;
+            // but the cut there leaves a flake as often as it does under skin that faces the surface,
+            // and counting only skin that faces it let one through.
             Vector3 a = vs[ts[3 * f]], b = vs[ts[(3 * f) + 1]], c = vs[ts[(3 * f) + 2]];
-            var normal = (b - a).Cross(c - a);
+            var normal = (b - a).Cross(c - a); // TEMPORARY, with facing
             double facing = normal.Length < 1e-12 ? 0.0 : normal.Dot(_layout.Axis) / normal.Length;
 
             Check(a, skins[f], facing);

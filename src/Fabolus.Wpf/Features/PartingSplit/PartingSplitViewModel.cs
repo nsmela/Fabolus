@@ -107,6 +107,7 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
         HeightFieldCellMm = HeightFieldCellMm,
         HeightFieldHoldLine = HeightFieldHoldLine,
         HeightFieldOnLine = HeightFieldOnLine,
+        HeightFieldLeaveSquare = HeightFieldLeaveSquare,
         Depth = CutterDepthMm,
         FlangeMaxSlopeDeg = FlangeMaxSlopeDeg,
         NormalFollowMm = NormalFollowMm,
@@ -411,6 +412,17 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     /// (attempt s-01).
     /// </summary>
     public const bool HeightFieldOnLine = true;
+
+    /// <summary>
+    /// The height field runs along the block the mould was cut from wherever nothing bends it, and
+    /// takes the mould's own faces as its edge. A body that stands tilted in its block - chin by 26
+    /// degrees, larynx_large by 22 - otherwise has its mould cut on the slant: the mating face meets
+    /// the block's two flat ends at the angle of the tilt and each half runs out to a thin end, the
+    /// longer the thicker the mould's wall. Run along the block, the face meets both ends square and
+    /// each half is as thick at one end as at the other (attempt s-03). A body that stands square in
+    /// its block is cut as before.
+    /// </summary>
+    public const bool HeightFieldLeaveSquare = true;
 
     /// <summary>
     /// Check the split before it is shown and before it is committed -

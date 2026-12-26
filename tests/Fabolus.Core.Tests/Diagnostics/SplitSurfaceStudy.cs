@@ -76,6 +76,19 @@ public class SplitSurfaceStudy
         var workspace = new ImportMesh(_engine).Execute(Workspace.CreateEmpty(), Asset(file)).Value;
         var mould = Rewalled(MouldMesh.Create(workspace.GetActiveMesh().Value, workspace.GetActiveRecord().Value).Value, workspace.GetActiveRecord().Value);
         var body = _sut.GetBodyMesh(mould).Value;
+
+        // How nearly the cavity of this mould is the body the line is traced on: every point of the
+        // body against the mould's own surface.
+        {
+            var cavity = _engine.Spatial.IndexFor(mould.Mesh).Value;
+            var apart = body.Mesh.Vertices
+                .Select(p => cavity.ClosestPoint(p) is { HasValue: true } near ? near.Value.Point.DistanceTo(p) : double.NaN)
+                .Where(d => !double.IsNaN(d)).OrderBy(d => d).ToArray();
+            if (apart.Length > 0)
+                _out.WriteLine(FormattableString.Invariant(
+                    $"    the body's points off the mould's cavity: mean {apart.Average():F4} mm, p99 {apart[(int)(0.99 * (apart.Length - 1))]:F4}, most {apart[^1]:F4}"));
+        }
+
         var line = _sut.GeneratePartingLineFromBody(body, new PartingLineParameters
         {
             Source = PartingLineSource.ExtrusionBorder,
@@ -100,28 +113,17 @@ public class SplitSurfaceStudy
         axis = resolved.Axis.Normalize();
         var (u, v) = HeightFieldParting.Frame(axis);
 
-        // EXPERIMENT: every place the surface, on its first solve, is on the wrong side of a skin beside the line.
-        var astray = new List<(Vector3 At, double Wrong, double Facing, byte Skin)>();
-        bool logAstray = Setting("FABOLUS_STUDY_ASTRAY", 0.0) > 0.0;
-        if (logAstray) HeightFieldSeam.AstrayLog = (at, wrong, facing, skin) => { if (astray.Count < 2_000_000) astray.Add((at, wrong, facing, skin)); };
+        // What the surface is asked to run along, where the mould is a block and the recipe says to.
+        if (resolved.HeightFieldLeaveSquare
+            && HeightFieldParting.CarriedAlong(mould.Mesh, HeightFieldParting.Layout(body.Mesh, mould.Mesh, axis, resolved.HeightFieldCellMm)) is { } along)
+        {
+            var ran = HeightFieldParting.RunOf(along, axis);
+            _out.WriteLine(FormattableString.Invariant(
+                $"    the surface runs at {Math.Atan(ran.Length) * 180.0 / Math.PI:F1} deg to level ({ran.Length:F3} mm a mm); the axis is {Math.Asin(Math.Clamp(Math.Abs(axis.Dot(along)), 0.0, 1.0)) * 180.0 / Math.PI:F1} deg off square to the block"));
+        }
 
         var clock = Stopwatch.StartNew();
         var built = _sut.GenerateFlangeSurface(line, [], resolved, body);
-        HeightFieldSeam.AstrayLog = null;
-        if (logAstray)
-        {
-            string Bins(IEnumerable<double> values)
-            {
-                var v = values.ToList();
-                double[] edges = [0.01, 0.03, 0.06, 0.1, 0.2, 0.4, 1.0, 1e9];
-                return string.Join(" ", Enumerable.Range(0, edges.Length - 1).Select(k => $"{edges[k]:0.##}+:{v.Count(x => x >= edges[k] && x < edges[k + 1])}"));
-            }
-
-            _out.WriteLine($"    astray samples (all passes), facing the surface: {Bins(astray.Where(a => a.Skin == 1 ? a.Facing > 0.1 : a.Facing < -0.1).Select(a => a.Wrong))}");
-            _out.WriteLine($"    astray samples, edge on (|cos| <= 0.1): {Bins(astray.Where(a => Math.Abs(a.Facing) <= 0.1).Select(a => a.Wrong))}");
-            _out.WriteLine($"    astray samples, facing away: {Bins(astray.Where(a => a.Skin == 1 ? a.Facing < -0.1 : a.Facing > 0.1).Select(a => a.Wrong))}");
-        }
-
         long surfaceMs = clock.ElapsedMilliseconds;
         if (built.IsFailure)
         {
@@ -140,7 +142,7 @@ public class SplitSurfaceStudy
                 CellMm = resolved.HeightFieldCellMm, MaxSlopeDeg = resolved.HeightFieldMaxSlopeDeg, HoldLine = resolved.HeightFieldHoldLine,
                 LineToleranceMm = resolved.HeightFieldLineToleranceMm, OnLine = true, LaunchDeg = resolved.HeightFieldLaunchDeg,
                 LaunchReachMm = resolved.HeightFieldLaunchReachMm, WallMm = resolved.HeightFieldWallMm,
-                SettleRadiusMm = resolved.HeightFieldSettleRadiusMm, LeaveSquare = resolved.HeightFieldLeaveSquare,
+                LeaveSquare = resolved.HeightFieldLeaveSquare,
             });
             if (solved.IsSuccess)
                 carried = string.Create(CultureInfo.InvariantCulture,
@@ -215,11 +217,29 @@ public class SplitSurfaceStudy
                     $"    speck in the {name} half: {PartingPieces.Volume(component):F3} mm3, {component.TriangleCount} tris, within {span:F1} mm of ({centre.X:F1}, {centre.Y:F1}, {centre.Z:F1}); " +
                     $"{toLine:F2} mm from the line, {toBody:F2} from the body, {overSurface:F2} over the surface, {high - low:F2} tall, {toOutside:F2} from the mould's outside"));
 
-                // EXPERIMENT: what the surface was seen doing wrong near it.
-                foreach (var a in astray.Where(a => a.At.DistanceTo(centre) < 2.5).OrderByDescending(a => a.Wrong).Take(8))
-                    specks.Add(string.Create(CultureInfo.InvariantCulture,
-                        $"        astray {a.At.DistanceTo(centre):F2} mm off: wrong by {a.Wrong:F3} mm, {(a.Skin == 1 ? "upper" : "lower")} skin facing {a.Facing:F2}"));
-                if (logAstray && !astray.Any(a => a.At.DistanceTo(centre) < 2.5)) specks.Add("        nothing astray within 2.5 mm of it");
+                // What it is made of: how much of its skin is the cavity's wall and how much the cut's
+                // two faces, which way the wall beside it faces, and where it sits on the grid.
+                double onWall = 0.0, onCut = 0.0, other = 0.0, facing = 0.0;
+                var cv = component.Vertices;
+                var ct = component.Triangles;
+                for (int f = 0; (3 * f) + 2 < ct.Length; f++)
+                {
+                    Vector3 a = cv[ct[3 * f]], b = cv[ct[(3 * f) + 1]], c = cv[ct[(3 * f) + 2]];
+                    double area = 0.5 * (b - a).Cross(c - a).Length;
+                    var middle = (a + b + c) / 3.0;
+                    double wall = bodyIndexForSpecks.ClosestPoint(middle) is { HasValue: true } w ? w.Value.Point.DistanceTo(middle) : double.MaxValue;
+                    double cut = surfaceIndexForSpecks.ClosestPoint(middle) is { HasValue: true } k ? k.Value.Point.DistanceTo(middle) : double.MaxValue;
+                    if (wall < 0.01 && wall <= cut) onWall += area;
+                    else if (cut < 0.5 * resolved.Depth + 0.02) onCut += area;
+                    else other += area;
+                }
+
+                if (bodyIndexForSpecks.ClosestPoint(centre) is { HasValue: true } beside)
+                    facing = beside.Value.Normal.Normalize().Dot(axis);
+                var (gu, gv) = HeightFieldParting.Frame(axis);
+                specks.Add(string.Create(CultureInfo.InvariantCulture,
+                    $"        its skin: {onWall:F3} mm2 the cavity's wall, {onCut:F3} mm2 the cut's faces, {other:F3} mm2 neither; the wall beside it faces {facing:F2} along the axis; " +
+                    $"across the axis it spans u {cv.Min(q => q.Dot(gu)):F2}..{cv.Max(q => q.Dot(gu)):F2}, v {cv.Min(q => q.Dot(gv)):F2}..{cv.Max(q => q.Dot(gv)):F2}, heights {low:F2}..{high:F2}"));
             }
 
         var mouldIndex = _engine.Spatial.IndexFor(mould.Mesh).Value;
@@ -236,7 +256,7 @@ public class SplitSurfaceStudy
         double mouldVolume = PartingPieces.Volume(mould.Mesh);
         _out.WriteLine(
             $"=== {id}: {verdict}; surface {surfaceMs} ms, cut {cutMs} ms; halves {100.0 * PartingPieces.Volume(lower) / mouldVolume:F1}% / " +
-            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}{(Setting("FABOLUS_STUDY_FAIR", 0.0) > 0.0 ? ", faired" : "")}; specks {specks.Count}{carried}");
+            $"{100.0 * PartingPieces.Volume(upper) / mouldVolume:F1}%; surface {surface.TriangleCount} tris; line smoothed {smooth}{(Setting("FABOLUS_STUDY_FAIR", 0.0) > 0.0 ? ", faired" : "")}; specks {specks.Count / 2}{(verified.IsSuccess && verified.Value.Report.SpecksCleared > 0 ? $" (after {verified.Value.Report.SpecksCleared} cleared)" : "")}{carried}");
         foreach (string speck in specks.Take(12)) _out.WriteLine(speck);
         _out.WriteLine(
             $"  parted off the traced line: mean {off.Mean:F3} mm, p90 {off.P90:F3}, max {off.Max:F2} mm, {off.PctPast1:F1}% of its length more than 1 mm off, " +
@@ -814,7 +834,6 @@ internal static class SplitSurfaceRecipe
         HeightFieldLaunchDeg = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH", 0.0),
         HeightFieldLaunchReachMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_LAUNCH_REACH", 0.0),
         HeightFieldWallMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_WALL", 0.0),
-        HeightFieldSettleRadiusMm = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_SETTLE", 0.0),
         HeightFieldLeaveSquare = SplitSurfaceStudy.Setting("FABOLUS_HEIGHTFIELD_SQUARE", 0.0) > 0.0,
     };
 }
