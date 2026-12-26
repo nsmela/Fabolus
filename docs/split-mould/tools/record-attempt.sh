@@ -8,18 +8,21 @@
 #   GE_ROOT=C:/path/to/GeometryEngine docs/split-mould/tools/record-attempt.sh <name> [options]
 #
 #   --bodies <text>   only the bodies whose file name contains <text> (e.g. larynx, chin). Default: all 8.
-#   --sweep <sweep>   only one sweep (MouldLoft, SurfaceSweep, SkinBisector, or one this branch adds).
+#   --sweep <sweep>   only one sweep (MouldLoft, SurfaceSweep, SkinBisector, or one this branch adds), or
+#                     several separated by commas (e.g. MouldLoft,HeightField: the two the app would use).
 #   --no-build        skip the build (the binaries are already current).
 #   --baseline <dir>  folder to compare against. Default: docs/split-mould/attempts/00-baseline.
-#   --wall <w,b>      build every body's mould again with a wall of <w> mm and a base and top of <b> mm
-#                     (e.g. --wall 5,5) instead of using the mould saved in the fixture, which has 2,2.
+#   --wall <wall>     build every body's mould again at another wall instead of using the mould saved in
+#                     the fixture, which has 2 mm. Either a share of the longest side of the body, such
+#                     as --wall 5% (wall, base and top each that share, never under 2.5 mm), or
+#                     millimetres as <wall>,<base> such as --wall 5,5 (the base is used for the top too).
 #                     The same as setting FABOLUS_SCORECARD_WALL, which is passed through if set.
 #
 # Scorecard runs take most of the machine's free memory, so they are taken one at a time across every
 # worktree through a lock folder. A run waits its turn; a lock older than 25 minutes is taken over.
 set -u
 
-name="${1:?usage: record-attempt.sh <name> [--bodies text] [--sweep sweep] [--no-build] [--baseline dir] [--wall wall,base]}"
+name="${1:?usage: record-attempt.sh <name> [--bodies text] [--sweep sweep] [--no-build] [--baseline dir] [--wall 5%|wall,base]}"
 shift
 bodies=""; sweep=""; build=1; baseline="docs/split-mould/attempts/00-baseline"; wall="${FABOLUS_SCORECARD_WALL:-}"
 while [ $# -gt 0 ]; do
@@ -63,7 +66,7 @@ fi
 filter="FullyQualifiedName~PartingScorecard.Score"
 [ -n "$bodies" ] && filter="$filter&DisplayName~$bodies"
 
-if [ -n "$wall" ]; then echo "moulds rebuilt at wall,base = $wall mm"; else echo "moulds as saved in the fixtures"; fi
+if [ -n "$wall" ]; then echo "moulds rebuilt at wall $wall"; else echo "moulds as saved in the fixtures"; fi
 FABOLUS_DIAGNOSTICS=1 FABOLUS_SCORECARD_DIR="$out" FABOLUS_SCORECARD_SWEEP="$sweep" FABOLUS_SCORECARD_WALL="$wall" \
   dotnet test "$project" -c Release --no-build --filter "$filter" 2>&1 | tail -6
 

@@ -31,6 +31,9 @@ internal static partial class PartingScorecardReport
     /// <summary>A line as cut that strays further than this from the line as traced has moved.</summary>
     public const double StrayedMm = 3.0;
 
+    /// <summary>A half whose lip is sharper than 30° along more than this share of its cavity edge has a sharp lip.</summary>
+    public const double SharpLipPctOfEdge = 10.0;
+
     /// <summary>A mating face whose worst hundredth departs from itself smoothed by more than this is rough.</summary>
     public const double RoughP99Mm = 0.10;
 
@@ -41,11 +44,36 @@ internal static partial class PartingScorecardReport
     public const double ThinByCutMm2 = 25.0;
 
     /// <summary>
-    /// A land narrower than this along a tenth of the line is narrow. The land is the mould's own wall,
-    /// so this is a statement about the wall a mould should be built with more than about any split:
-    /// the fixtures' 2 mm wall fails it on every body and a 5 mm wall is expected to pass.
+    /// A land narrower than this share of the mould's longest side, along a tenth of the line, is
+    /// narrow. The land is the mould's own wall, and a wall is thin or thick for the size of the mould
+    /// it is on, so this is a proportion and a statement about the wall a mould should be built with
+    /// more than about any split. A mould built with a wall of 5% of its body's longest side has a wall
+    /// of about 4.5% of its own, and passes; one built at 3% does not. A placeholder until a wall has
+    /// been chosen by eye from the wall ladder.
     /// </summary>
-    public const double NarrowLandP10Mm = 4.0;
+    public const double NarrowLandPctOfMould = 4.0;
+
+    /// <summary>And whatever the size of the mould, a land under this is narrow: it is the app's own default wall.</summary>
+    public const double NarrowLandP10Mm = 2.5;
+
+    /// <summary>The land's threshold for a body file written before the mould's size was: millimetres alone.</summary>
+    private const double NarrowLandOldP10Mm = 4.0;
+
+    /// <summary>
+    /// A half whose thinnest section is under this share of its own longest side is thin for its size.
+    /// The same placeholder as the land's, asked of the whole half instead of the mating face.
+    /// </summary>
+    public const double ThinSectionPctOfSide = 4.0;
+
+    /// <summary>A half that tips over at a smaller tilt than this, stood on the better of the mould's two flat ends, would tip.</summary>
+    public const double UnsteadyTipDeg = 10.0;
+
+    /// <summary>
+    /// A traced line further than this (RMS) from the one plane that fits it best is a curved line, and
+    /// the split through it curves as much. This is the body's shape and where the line was put, not a
+    /// fault of any parting mesh; it has a word because a split that curves is what a person sees.
+    /// </summary>
+    public const double CurvedLineOffFlatRmsMm = 5.0;
 
     /// <summary>A mating face that leaves the line's own range of heights by more than this is curved.</summary>
     public const double CurvedOvershootMm = 2.0;
@@ -69,21 +97,42 @@ internal static partial class PartingScorecardReport
         if (Flag(quality, "measured") != true) return new Quality([], false);
 
         var faults = new List<string>();
-        if (Least(quality, "land", "p10Mm") < NarrowLandP10Mm) faults.Add("narrow land");
+        if (Least(quality, "section", "thinnestPctOfLongestSide") < ThinSectionPctOfSide) faults.Add("thin for its size");
+        if (NarrowLand(card, quality)) faults.Add("narrow land");
+        if (NoFlatEnd(quality) || Least(quality, "standUp", "tippingDeg") < UnsteadyTipDeg) faults.Add("would tip");
 
         var line = card?["quality"]?["line"]?["all"];
         if ((Number(line, "wobbleRmsMm") ?? 0) > NoisyWobbleRmsMm || (Number(line, "sharpTurnsPer100Mm") ?? 0) > NoisySharpPer100Mm)
             faults.Add("noisy line");
         if (Worst(quality, "cavityEdge", "offTracedMaxMm") > StrayedMm) faults.Add("off the line");
+        if (Worst(quality, "cavityEdge", "pctOfEdgeLipUnder30Deg") > SharpLipPctOfEdge) faults.Add("sharp lip");
         if (Worst(quality, "roughness", "p99Mm") > RoughP99Mm || Worst(quality, "roughness", "roughestLocalRmsMm") > RoughPatchRmsMm)
             faults.Add("rough");
         if (Sum(quality, "thin", "under1BySplitMm2") > ThinByCutMm2) faults.Add("thin flap");
+        if (Sum(quality, "holes", "count") > 0) faults.Add("hole");
+        if ((Number(quality, "curving", "lineOffFlatRmsMm") ?? 0) > CurvedLineOffFlatRmsMm) faults.Add("curved line");
         if ((Number(quality, "curving", "overshootMm") ?? 0) > CurvedOvershootMm
             || (Number(quality, "curving", "faceOffFlatRmsMm") ?? 0) - (Number(quality, "curving", "lineOffFlatRmsMm") ?? 0) > CurvedPastLineMm)
-            faults.Add("curved");
+            faults.Add("curved face");
 
         return new Quality(faults, true);
     }
+
+    /// <summary>The land along the narrowest tenth of the line as a share of the mould's longest side, if the mould's size was written.</summary>
+    private static double? LandPct(JsonNode? card, JsonNode? quality) =>
+        Number(card?["mould"], "mouldLongestSideMm") is { } side && side > 0.0 && double.IsFinite(Least(quality, "land", "p10Mm"))
+            ? 100.0 * Least(quality, "land", "p10Mm") / side
+            : null;
+
+    private static bool NarrowLand(JsonNode? card, JsonNode? quality)
+    {
+        double p10 = Least(quality, "land", "p10Mm");
+        return LandPct(card, quality) is { } pct ? pct < NarrowLandPctOfMould || p10 < NarrowLandP10Mm : p10 < NarrowLandOldP10Mm;
+    }
+
+    /// <summary>Whether either half has nothing flat on either end of the mould to stand on.</summary>
+    private static bool NoFlatEnd(JsonNode? quality) =>
+        quality?["halves"] is JsonArray halves && halves.Any(half => Flag(half?["standUp"], "standsOnAFlatEnd") == false);
 
     // ==================================================================== one run
 
@@ -96,14 +145,18 @@ internal static partial class PartingScorecardReport
         static string Offsets(JsonNode? offsets) =>
             offsets is null ? "not recorded" : $"wall {F2(offsets, "wallMm")} mm, base {F2(offsets, "baseMm")} mm, top {F2(offsets, "topMm")} mm";
 
+        // What was asked of the run, which is one thing for every body of it even where the
+        // millimetres it comes to differ from body to body.
         static string Of(JsonNode card)
         {
             var mould = card["mould"];
             if (mould is null) return "not recorded";
+            if (Flag(mould, "rebuilt") != true) return $"as saved in the fixture, {Offsets(mould["built"])}";
 
-            return Flag(mould, "rebuilt") == true
-                ? $"rebuilt for this run at {Offsets(mould["built"])} (FABOLUS_SCORECARD_WALL); the fixture holds {Offsets(mould["saved"])}"
-                : $"as saved in the fixture, {Offsets(mould["built"])}";
+            string asked = Text(mould, "asked");
+            return Number(mould, "percentAsked") is { } percent
+                ? Invariant($"rebuilt for this run with a wall, base and top of {percent:0.##}% of the longest side of the body each is built round, and never under {2.5:0.#} mm (FABOLUS_SCORECARD_WALL={asked}); the fixture holds {Offsets(mould["saved"])}")
+                : $"rebuilt for this run at {Offsets(mould["built"])} (FABOLUS_SCORECARD_WALL={(asked == "-" ? "set" : asked)}); the fixture holds {Offsets(mould["saved"])}";
         }
 
         var said = cards.Select(c => (c.Body, Text: Of(c.Card))).ToList();
@@ -113,11 +166,30 @@ internal static partial class PartingScorecardReport
         if (said.Select(s => s.Text).Distinct().Count() == 1)
         {
             md.AppendLine($"**Moulds: {said[0].Text}.** The wall is the land round the cavity; see Quality.");
-            return;
+        }
+        else
+        {
+            md.AppendLine("**Moulds differ between the bodies of this folder, so it holds more than one run:**").AppendLine();
+            foreach (var (body, text) in said) md.AppendLine($"- {body}: {text}");
         }
 
-        md.AppendLine("**Moulds differ between the bodies of this folder, so it holds more than one run:**").AppendLine();
-        foreach (var (body, text) in said) md.AppendLine($"- {body}: {text}");
+        if (!cards.Any(c => c.Card["mould"]?["mouldLongestSideMm"] is not null)) return;
+
+        // A wall is thin or thick for the size of what it is on, so each is given as a share as well.
+        static string Size(JsonNode? size) => size is JsonArray { Count: 3 } v ? $"{v[0]} × {v[1]} × {v[2]}" : "-";
+
+        md.AppendLine();
+        Row(md, "body", "body, mm", "mould, mm", "wall mm", "base / top mm", "wall, % of the body's longest side", "wall, % of the mould's longest side");
+        Rule(md, 7);
+        foreach (var (body, card) in cards)
+        {
+            var mould = card["mould"];
+            if (mould is null) continue;
+
+            Row(md, body, Size(mould["bodySizeMm"]), Size(mould["mouldSizeMm"]), F2(mould["built"], "wallMm"),
+                $"{F2(mould["built"], "baseMm")} / {F2(mould["built"], "topMm")}",
+                F1(mould, "wallPctOfBodyLongestSide"), F1(mould, "wallPctOfMouldLongestSide"));
+        }
     }
 
     /// <summary>The short table that sits beside the gates: one row a body and parting mesh, one word at the end.</summary>
@@ -131,19 +203,34 @@ internal static partial class PartingScorecardReport
         md.AppendLine("It is asked of the finished halves of the two parting meshes the app would use. The land comes first because it");
         md.AppendLine("is what makes a mould look thin: it is the mould's own wall seen across the mating face, so it is set by the wall");
         md.AppendLine("the mould was built with, given beside it, and no parting mesh can widen it. The word is `clean` or the list of");
-        md.AppendLine("what is wrong; a figure in **bold** is past its threshold. The thresholds are proposals and no gate reads them:");
-        md.AppendLine(Invariant($"a land is narrow under {NarrowLandP10Mm:0.#} mm along a tenth of the line; a traced line is noisy past"));
+        md.AppendLine("what is wrong; a figure in **bold** is past its threshold. The thresholds are proposals and no gate reads them.");
+        md.AppendLine("Thin is a proportion: a wall is thin or thick for the size of the piece it is on, so the three figures that say");
+        md.AppendLine("whether a mould looks thin are given against a longest side, with the millimetres beside them.");
+        md.AppendLine(Invariant($"A half is thin for its size if its thinnest section is under {ThinSectionPctOfSide:0.#}% of its own longest side; a land is narrow"));
+        md.AppendLine(Invariant($"under {NarrowLandPctOfMould:0.#}% of the mould's longest side along a tenth of the line, or under {NarrowLandP10Mm:0.#} mm whatever the size; a half would"));
+        md.AppendLine(Invariant($"tip if, stood on the better of the mould's two flat ends, it falls over at a tilt of under {UnsteadyTipDeg:0}°, or has nothing"));
+        md.AppendLine("flat to stand on. Those three numbers are placeholders until a wall has been chosen from the wall ladder. A traced line is noisy past");
         md.AppendLine(Invariant($"{NoisyWobbleRmsMm:0.##} mm RMS wobble or {NoisySharpPer100Mm:0.#} sharp turns per 100 mm; the line as cut is off the line past {StrayedMm:0.#} mm from the traced one;"));
+        md.AppendLine(Invariant($"a half has a sharp lip if it meets its cavity at under 30° along more than {SharpLipPctOfEdge:0}% of that edge;"));
         md.AppendLine(Invariant($"a mating face is rough past {RoughP99Mm:0.##} mm at its worst hundredth or {RoughPatchRmsMm:0.##} mm RMS over its roughest 2 mm; a split has a thin flap with"));
-        md.AppendLine(Invariant($"more than {ThinByCutMm2:0} mm² under 1 mm thick that the cut made; a"));
+        md.AppendLine(Invariant($"more than {ThinByCutMm2:0} mm² under 1 mm thick that the cut made, and a hole if the mating face of either half has any"));
+        md.AppendLine(Invariant($"ring of edge beside its rim and its cavity that the mould's own channels do not account for; a line is curved if it lies more than {CurvedLineOffFlatRmsMm:0.#} mm (RMS)"));
+        md.AppendLine("from the plane that fits it best, which is the shape of the body and of where the line was traced, so every");
+        md.AppendLine("split through that line curves as much and only a different line would not; a");
         md.AppendLine(Invariant($"face is curved if it leaves the line's own range of heights by more than {CurvedOvershootMm:0.#} mm or lies more than {CurvedPastLineMm:0.#} mm (RMS)"));
-        md.AppendLine("further from flat than its line does. Every figure is defined under Quality below, and drawn in `<body>-halves.jpg`.").AppendLine();
+        md.AppendLine("further from flat than its line does, which is bending the line did not ask for. Every figure is defined");
+        md.AppendLine("under Quality below, and drawn in `<body>-halves.jpg` and `<body>-halves-detail.jpg`.").AppendLine();
 
-        Row(md, "body", "sweep", "mould wall / base mm", "land: p10 / median mm (% of line under 2 mm)",
+        Row(md, "body", "sweep", "mould wall / base mm (wall as % of the mould's longest side)",
+            "thinnest section of the thinner half: % of its longest side (mm)",
+            "land: p10 as % of the mould's longest side; p10 / median mm (% of line under 2 mm)",
+            "standing, the worse half: tips at ° (height ÷ narrowest footprint)",
             "traced line: wobble RMS mm, sharp turns per 100 mm", "line as cut: wobble RMS mm, furthest off the traced mm",
+            "lip under 30°, % of the worse half's edge",
             "mating face: p99 mm, roughest 2 mm patch RMS mm", "under 1 mm made by the cut, mm² (largest patch mm², its median mm)",
-            "face past the line: overshoot mm, off flat RMS face − line mm", "quality");
-        Rule(md, 10);
+            "holes through the mating face (nearest to the cavity mm)",
+            "curving: line off flat RMS mm; face past the line: overshoot mm, off flat RMS face − line mm", "quality");
+        Rule(md, 14);
         foreach (var (body, card) in cards)
             foreach (string sweep in QualitySweeps)
             {
@@ -152,7 +239,7 @@ internal static partial class PartingScorecardReport
                 var quality = result["quality"];
                 if (Flag(quality, "measured") != true)
                 {
-                    Row(md, body, Short(sweep), Wall(card), "-", "-", "-", "-", "-", "-", quality is null ? "-" : "not measured: " + Text(quality, "reason"));
+                    Row(md, body, Short(sweep), Wall(card), "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", quality is null ? "-" : "not measured: " + Text(quality, "reason"));
                     continue;
                 }
 
@@ -163,13 +250,19 @@ internal static partial class PartingScorecardReport
                 var patch = LargestPatch(quality);
 
                 Row(md, body, Short(sweep), Wall(card),
-                    $"{Mark(Least(quality, "land", "p10Mm"), "0.0", Least(quality, "land", "p10Mm") < NarrowLandP10Mm)} / {Least(quality, "land", "medianMm").ToString("0.0", CultureInfo.InvariantCulture)} ({Worst(quality, "land", "pctOfLineUnder2Mm").ToString("0.#", CultureInfo.InvariantCulture)})",
+                    Thinnest(quality),
+                    $"{Mark(LandPct(card, quality) ?? double.NaN, "0.0", NarrowLand(card, quality))}; {Least(quality, "land", "p10Mm").ToString("0.0", CultureInfo.InvariantCulture)} / {Least(quality, "land", "medianMm").ToString("0.0", CultureInfo.InvariantCulture)} ({Worst(quality, "land", "pctOfLineUnder2Mm").ToString("0.#", CultureInfo.InvariantCulture)})",
+                    Standing(quality),
                     $"{Mark(wobble, "0.00", wobble > NoisyWobbleRmsMm)}, {Mark(sharp, "0.0", sharp > NoisySharpPer100Mm)}",
                     $"{Worst(quality, "cavityEdge", "wobbleRmsMm").ToString("0.00", CultureInfo.InvariantCulture)}, {Mark(Worst(quality, "cavityEdge", "offTracedMaxMm"), "0.0", Worst(quality, "cavityEdge", "offTracedMaxMm") > StrayedMm)}",
+                    Mark(Worst(quality, "cavityEdge", "pctOfEdgeLipUnder30Deg"), "0", Worst(quality, "cavityEdge", "pctOfEdgeLipUnder30Deg") > SharpLipPctOfEdge),
                     $"{Mark(Worst(quality, "roughness", "p99Mm"), "0.00", Worst(quality, "roughness", "p99Mm") > RoughP99Mm)}, {Mark(Worst(quality, "roughness", "roughestLocalRmsMm"), "0.00", Worst(quality, "roughness", "roughestLocalRmsMm") > RoughPatchRmsMm)}",
                     $"{Mark(Sum(quality, "thin", "under1BySplitMm2"), "0", Sum(quality, "thin", "under1BySplitMm2") > ThinByCutMm2)}" +
                         (patch is null ? "" : $" ({F0(patch, "areaMm2")}, {F2(patch, "medianMm")})"),
-                    $"{Mark(overshoot, "0.0", overshoot > CurvedOvershootMm)}, {Mark(offFlat, "0.0", offFlat > CurvedPastLineMm)}",
+                    Sum(quality, "holes", "count") > 0
+                        ? $"**{Sum(quality, "holes", "count").ToString("0", CultureInfo.InvariantCulture)}** ({Least(quality, "holes", "nearestToCavityEdgeMm").ToString("0.0", CultureInfo.InvariantCulture)})"
+                        : quality?["halves"]?[0]?["holes"] is null ? "-" : "0",
+                    $"{Mark(Number(quality, "curving", "lineOffFlatRmsMm") ?? 0, "0.0", (Number(quality, "curving", "lineOffFlatRmsMm") ?? 0) > CurvedLineOffFlatRmsMm)}; {Mark(overshoot, "0.0", overshoot > CurvedOvershootMm)}, {Mark(offFlat, "0.0", offFlat > CurvedPastLineMm)}",
                     JudgeQuality(card, result).Word);
             }
     }
@@ -181,11 +274,13 @@ internal static partial class PartingScorecardReport
 
         md.AppendLine().AppendLine("## Quality").AppendLine();
         md.AppendLine("What each figure is. All of it is measured on the finished halves, not on the parting mesh, so it is what a");
-        md.AppendLine("person holding the two halves would see. A half's faces are sorted three ways: **mating face**, anything further");
+        md.AppendLine("person holding the two halves would see. A half's faces are sorted four ways: **mating face**, anything further");
         md.AppendLine("than 0.01 mm from the uncut mould's surface, so made by the cut; **cavity**, a face lying on a face of the uncut");
-        md.AppendLine("mould whose three corners are within 1 mm of the body; **outer wall**, the rest, which includes the mould's own");
-        md.AppendLine("pouring and vent channels. Samples are spread evenly over the faces, one every 0.25 mm² on the mating face and one");
-        md.AppendLine("every 1 mm² elsewhere, so every area below is a count of samples and good to about that grain.").AppendLine();
+        md.AppendLine("mould whose three corners are within 1 mm of the body; **outer wall**, a face of the uncut mould within 1 mm of");
+        md.AppendLine("the mould's shell and facing the way the shell does there (the shell is the mould before the body and its pouring");
+        md.AppendLine("and vent channels were taken out, built again from the fixture's mould definition); **channel**, the rest.");
+        md.AppendLine("Samples are spread evenly over the faces, one every 0.25 mm² on the mating face and one every 1 mm² elsewhere, so");
+        md.AppendLine("every area below is a count of samples and good to about that grain.").AppendLine();
 
         md.AppendLine("- **Line noise.** The line is walked in 0.5 mm steps and low-passed along its own length with a Gaussian of");
         md.AppendLine("  σ = 2.5 mm, which takes out anything shorter than about 10 mm and leaves the shape. *Wobble* is how far each");
@@ -211,16 +306,42 @@ internal static partial class PartingScorecardReport
         md.AppendLine("  60°, so the inside of a square edge does not count. It is *made by the cut* if either end of the ray is on the");
         md.AppendLine("  mating face, and it is sorted by what the mating face is thin against: the *cavity* (a lip along the parting");
         md.AppendLine("  line, where the mating face meets the body's skin at a shallow angle), the *outer wall* (a feather where the");
-        md.AppendLine("  mating face runs out of the mould, or passes over one of its channels), or *more mating face* (a flap between");
-        md.AppendLine("  two sheets of the cut). The same is done to the uncut mould, which is the thinness the mould had before anybody");
-        md.AppendLine("  split it.");
+        md.AppendLine("  mating face runs out of the mould, or a sheet where it runs along close under the mould's top or base, which is");
+        md.AppendLine("  the mould's wall again), a *channel*, or *more mating face* (a flap between two sheets of the cut). The same is");
+        md.AppendLine("  done to the uncut mould, which is the thinness the mould had before anybody split it.");
         md.AppendLine("  Thin samples made by the cut within 1.5 mm of one another are one patch; patches under 2 mm² are dropped; the");
         md.AppendLine("  largest is given with its median thickness and where it is.");
+        md.AppendLine("- **Holes.** A patch of mating face has a rim, where it runs out of the mould, and an edge on the cavity. Any");
+        md.AppendLine("  other closed ring of edge where it stops against the outer wall is a hole through the half: the cut came out");
+        md.AppendLine("  through the far side of it. Counted, with the length of rim and how near the nearest comes to the cavity's");
+        md.AppendLine("  edge, which is how much mould is left between the casting and the open air. A ring that is mostly channel is a");
+        md.AppendLine("  channel coming up through the land; the mould was given that, and it is counted apart.");
         md.AppendLine("- **Land.** From every millimetre of the traced line, the straight distance to the nearest edge where the patch of");
-        md.AppendLine("  mating face it sits on meets the outer wall. The mould's own channels are outer wall, so the least figure is near");
-        md.AppendLine("  nothing wherever a channel comes through the mating face beside the cavity; the tenth percentile is the one to");
-        md.AppendLine("  judge by. *Enclosed* is line whose patch never reaches the outside (the web across a hole through the body);");
-        md.AppendLine("  *off the face* is line with no mating face within 3 mm of it.");
+        md.AppendLine("  mating face it sits on meets the outer wall. This is the mould's own wall as the parting sees it: a mould is an");
+        md.AppendLine("  outline grown by its wall and given a base and a top, so the land is about the wall where the line runs along");
+        md.AppendLine("  the side of the body and about the base or the top where it runs over one end, and wider only where the mating");
+        md.AppendLine("  face crosses it at a slant. A channel is not outer wall, so the land beside a channel is measured past it to");
+        md.AppendLine("  the outside. *Enclosed* is line whose patch never reaches the outside (the web across a hole through the");
+        md.AppendLine("  body); *off the face* is line with no mating face within 3 mm of it, which is what a channel's mouth leaves.");
+        md.AppendLine("- **Thin for its size.** A wall is thin or thick for the size of the piece it is part of: two millimetres is a");
+        md.AppendLine("  tenth of a small mould's thickness and a hundredth of a large one's length. Three figures are proportions, each");
+        md.AppendLine("  with its millimetres beside it. The *wall* the mould was built with, as a share of the mould's longest side (and");
+        md.AppendLine("  of the body's, which is what `FABOLUS_SCORECARD_WALL=5%` sets). The *land*, as a share of the mould's longest");
+        md.AppendLine("  side. And each half's *thinnest section* as a share of that half's own longest side: the thickness, measured as");
+        md.AppendLine("  the thin parts are, that a twentieth of the half's wall by area is thinner than, with the middle of the largest");
+        md.AppendLine("  stretch of wall at or under it. The very least thickness of a half is always a feather edge and says nothing");
+        md.AppendLine("  of the piece; a twentieth is enough wall to be the thing a person sees. Beside it, the thickness half the wall");
+        md.AppendLine("  is under.");
+        md.AppendLine("- **Standing.** A mould is an outline carried straight up, so it has two flat ends: the planes of its least and");
+        md.AppendLine("  greatest z. Each half is stood on each in turn. It rests on the part of its surface lying in that plane (within");
+        md.AppendLine("  0.02 mm), and what holds it up is the convex hull of that part. The *tipping angle* is the least tilt, about any");
+        md.AppendLine("  edge of the hull, that carries the half's centre of mass past that edge: the angle whose tangent is the");
+        md.AppendLine("  distance from the centre of mass, seen from above, to the nearest edge of the hull, over the height of the");
+        md.AppendLine("  centre of mass above the plane. Zero means it is past the edge already and falls on its own. *Slenderness* is");
+        md.AppendLine("  the half's height above the plane over the narrowest width of the hull. A half is reported on the end it");
+        md.AppendLine("  stands on better, and flagged if neither end gives it a square millimetre to stand on. Uniform density is");
+        md.AppendLine("  assumed, and nothing is said of how the piece would be printed: a slicer can lay a half on its back, and a brim");
+        md.AppendLine("  holds a slender print down. This is the half as an object on a bench.");
         md.AppendLine("- **Curving.** *Overshoot* is how far the mating face rises above the line's highest point plus how far it dips");
         md.AppendLine("  below its lowest, along the parting axis: a face stretched across its line has no need to leave the line's own");
         md.AppendLine("  range. *Off flat* is the RMS distance from the one plane that fits best, for the face and for the line; the");
@@ -279,7 +400,7 @@ internal static partial class PartingScorecardReport
         md.AppendLine().AppendLine("### Thin parts").AppendLine();
         md.AppendLine("The uncut mould's own row comes first for each body: what was thin before the split.").AppendLine();
         Row(md, "body", "sweep", "half", "skin mm²", "under 1 mm: mm² (%)", "of it made by the cut: mm² (%)",
-            "that against cavity / outer wall / more mating face mm²", "under 2 mm: mm² (%)", "of it made by the cut: mm² (%)",
+            "that against cavity / outer wall / channel / more mating face mm²", "under 2 mm: mm² (%)", "of it made by the cut: mm² (%)",
             "patches the cut made", "largest: mm², median mm", "at");
         Rule(md, 12);
         foreach (var (body, card) in cards)
@@ -298,7 +419,7 @@ internal static partial class PartingScorecardReport
                     var patch = thin?["worstPatchBySplit"];
                     Row(md, body, Short(sweep), Text(half, "name"), F0(half, "areaMm2"),
                         $"{F1(thin, "under1Mm2")} ({F2(thin, "under1Pct")})", $"{F1(thin, "under1BySplitMm2")} ({F2(thin, "under1BySplitPct")})",
-                        $"{F0(thin, "under1BySplitAgainstCavityMm2")} / {F0(thin, "under1BySplitAgainstOuterWallMm2")} / {F0(thin, "under1BySplitBetweenMatingFacesMm2")}",
+                        $"{F0(thin, "under1BySplitAgainstCavityMm2")} / {F0(thin, "under1BySplitAgainstOuterWallMm2")} / {F0(thin, "under1BySplitAgainstChannelMm2")} / {F0(thin, "under1BySplitBetweenMatingFacesMm2")}",
                         $"{F1(thin, "under2Mm2")} ({F2(thin, "under2Pct")})", $"{F1(thin, "under2BySplitMm2")} ({F2(thin, "under2BySplitPct")})",
                         Text(thin, "patchesBySplit"), patch is null ? "-" : $"{F1(patch, "areaMm2")}, {F2(patch, "medianMm")}", Place(patch?["at"]));
                 }
@@ -314,6 +435,59 @@ internal static partial class PartingScorecardReport
             Row(md, body, Short(sweep), Text(half, "name"), F2(land, "minMm"), Place(land?["minAt"]), F1(land, "p10Mm"), F1(land, "medianMm"),
                 F1(land, "pctOfLineUnder1Mm"), F1(land, "pctOfLineUnder2Mm"), F1(land, "pctOfLineEnclosed"), F1(land, "pctOfLineOffTheFace"));
         });
+
+        if (cards.Any(c => QualitySweeps.Any(sweep => c.Card["sweeps"]?[sweep]?["quality"]?["halves"]?[0]?["section"] is not null)))
+        {
+            md.AppendLine().AppendLine("### Thin for its size: each half's thinnest section against its own longest side").AppendLine();
+            Row(md, "body", "sweep", "half", "half, mm", "longest side mm", "thinnest section mm", "% of the longest side", "at", "that stretch mm²",
+                "half the wall is under mm", "% of the longest side", "land p10 mm", "% of the longest side");
+            Rule(md, 13);
+            Halves(cards, (body, sweep, half) =>
+            {
+                var section = half["section"];
+                static string Size(JsonNode? size) => size is JsonArray { Count: 3 } v ? $"{v[0]} × {v[1]} × {v[2]}" : "-";
+                double? side = Number(section, "longestSideMm"), land = Number(half["land"], "p10Mm");
+                Row(md, body, Short(sweep), Text(half, "name"), Size(section?["sizeMm"]), F1(section, "longestSideMm"),
+                    F2(section, "thinnestMm"), F1(section, "thinnestPctOfLongestSide"), Place(section?["thinnestAt"]), F0(section, "thinnestStretchMm2"),
+                    F2(section, "medianMm"), F1(section, "medianPctOfLongestSide"), F1(half["land"], "p10Mm"),
+                    side is > 0 && land is { } l ? (100.0 * l / side.Value).ToString("0.#", CultureInfo.InvariantCulture) : "-");
+            });
+
+            md.AppendLine().AppendLine("### Standing: each half on the mould's two flat ends").AppendLine();
+            Row(md, "body", "sweep", "half", "stands better on", "tips at °", "height ÷ narrowest footprint", "height mm", "narrowest footprint mm",
+                "base: contact mm², tips at °, slenderness", "top: contact mm², tips at °, slenderness", "centre of mass");
+            Rule(md, 11);
+            Halves(cards, (body, sweep, half) =>
+            {
+                var stand = half["standUp"];
+                static string End(JsonNode? stand, string name)
+                {
+                    var end = (stand?["ends"] as JsonArray)?.FirstOrDefault(e => Text(e, "end") == name);
+                    if (end is null) return "-";
+                    return Flag(end, "flat") == true
+                        ? $"{F0(end, "contactAreaMm2")}, {F1(end, "tippingDeg")}, {F1(end, "slenderness")}"
+                        : $"{F1(end, "contactAreaMm2")}, nothing flat";
+                }
+
+                Row(md, body, Short(sweep), Text(half, "name"),
+                    Flag(stand, "standsOnAFlatEnd") == true ? Text(stand, "betterEnd") : "**neither end**",
+                    F1(stand, "tippingDeg"), F1(stand, "slenderness"), F1(stand, "heightMm"), F1(stand, "footprintNarrowestMm"),
+                    End(stand, "base"), End(stand, "top"), Place(stand?["centreOfMass"]));
+            });
+        }
+
+        if (cards.Any(c => QualitySweeps.Any(sweep => c.Card["sweeps"]?[sweep]?["quality"]?["halves"]?[0]?["holes"] is not null)))
+        {
+            md.AppendLine().AppendLine("### Holes through the mating face").AppendLine();
+            Row(md, "body", "sweep", "half", "holes", "rim in all mm", "largest: rim mm", "at", "nearest to the cavity's edge mm", "at", "channels up through the land");
+            Rule(md, 10);
+            Halves(cards, (body, sweep, half) =>
+            {
+                var holes = half["holes"];
+                Row(md, body, Short(sweep), Text(half, "name"), Text(holes, "count"), F1(holes, "perimeterMm"), F1(holes, "largestPerimeterMm"),
+                    Place(holes?["largestAt"]), F2(holes, "nearestToCavityEdgeMm"), Place(holes?["nearestAt"]), Text(holes, "channelMouths"));
+            });
+        }
 
         md.AppendLine().AppendLine("### Curving: the mating face against its line").AppendLine();
         Row(md, "body", "sweep", "height range along the axis: face mm (line mm)", "overshoot mm", "off flat RMS / max: face mm", "line mm", "face − line RMS mm",
@@ -350,11 +524,15 @@ internal static partial class PartingScorecardReport
         int better = 0, worse = 0;
         md.AppendLine().AppendLine("## Quality").AppendLine();
         md.AppendLine("Two halves are given as their worse one, except the thin area, which is the two added. A change under a");
-        md.AppendLine("twentieth of the figure, or under 0.005, is left as noise. Land is the one column where more is better.").AppendLine();
-        Row(md, "body", "sweep", "quality", "line wobble RMS mm", "sharp turns per 100 mm", "zigzag ° per 100 mm", "as cut: wobble RMS mm", "off the traced max mm",
-            "face p99 mm", "roughest patch mm", "under 1 mm by the cut mm²", "under 2 mm by the cut mm²", "land p10 mm", "% of line with land under 2 mm",
-            "overshoot mm", "off flat face − line mm");
-        Rule(md, 16);
+        md.AppendLine("twentieth of the figure, or under 0.005, is left as noise. More is better for the land, the thinnest section and");
+        md.AppendLine("the tipping angle; less is better for everything else.").AppendLine();
+        Row(md, "body", "sweep", "quality", "mould wall / base mm (wall as % of the mould's longest side)",
+            "thinnest section, % of the half's longest side", "thinnest section mm", "tips at °", "height ÷ narrowest footprint",
+            "land p10 mm", "land median mm", "% of line with land under 2 mm",
+            "line wobble RMS mm", "sharp turns per 100 mm", "zigzag ° per 100 mm", "as cut: wobble RMS mm", "off the traced max mm", "lip under 30° % of edge",
+            "face p99 mm", "roughest patch mm", "under 1 mm by the cut mm²", "under 2 mm by the cut mm²", "holes",
+            "overshoot mm", "off flat face − line mm", "face bend ° over 10 mm");
+        Rule(md, 25);
         foreach (var (body, card) in after)
         {
             before.TryGetValue(body, out var old);
@@ -372,12 +550,21 @@ internal static partial class PartingScorecardReport
                 static double PastLine(JsonNode? q) => (Number(q, "curving", "faceOffFlatRmsMm") ?? 0) - (Number(q, "curving", "lineOffFlatRmsMm") ?? 0);
 
                 Row(md, body, Short(sweep), Changed(JudgeQuality(old, was).Word, JudgeQuality(card, now).Word),
+                    Changed(Wall(old), Wall(card)),
+                    Halved(q => Least(q, "section", "thinnestPctOfLongestSide"), moreIsBetter: true),
+                    Halved(q => Least(q, "section", "thinnestMm"), moreIsBetter: true),
+                    Halved(q => Least(q, "standUp", "tippingDeg"), moreIsBetter: true),
+                    Halved(q => Worst(q, "standUp", "slenderness")),
+                    Halved(q => Least(q, "land", "p10Mm"), moreIsBetter: true), Halved(q => Least(q, "land", "medianMm"), moreIsBetter: true),
+                    Halved(q => Worst(q, "land", "pctOfLineUnder2Mm")),
                     Line("wobbleRmsMm"), Line("sharpTurnsPer100Mm"), Line("zigzagDegPer100Mm"),
                     Halved(q => Worst(q, "cavityEdge", "wobbleRmsMm")), Halved(q => Worst(q, "cavityEdge", "offTracedMaxMm")),
+                    Halved(q => Worst(q, "cavityEdge", "pctOfEdgeLipUnder30Deg")),
                     Halved(q => Worst(q, "roughness", "p99Mm")), Halved(q => Worst(q, "roughness", "roughestLocalRmsMm")),
                     Halved(q => Sum(q, "thin", "under1BySplitMm2")), Halved(q => Sum(q, "thin", "under2BySplitMm2")),
-                    Halved(q => Least(q, "land", "p10Mm"), moreIsBetter: true), Halved(q => Worst(q, "land", "pctOfLineUnder2Mm")),
-                    Halved(q => Number(q, "curving", "overshootMm") ?? 0), Halved(PastLine));
+                    Halved(q => Sum(q, "holes", "count")),
+                    Halved(q => Number(q, "curving", "overshootMm") ?? 0), Halved(PastLine),
+                    Halved(q => Number(q, "curving", "faceBendDegPer10Mm") ?? 0));
             }
         }
 
@@ -388,11 +575,41 @@ internal static partial class PartingScorecardReport
 
     private static bool Measured(JsonNode? sweep) => Flag(sweep?["quality"], "measured") == true;
 
-    /// <summary>The wall and base this body's mould was built with, marked when it is not the saved mould.</summary>
+    /// <summary>The wall and base this body's mould was built with, and the wall as a share of the mould's longest side; marked when it is not the saved mould.</summary>
     private static string Wall(JsonNode? card)
     {
         var mould = card?["mould"];
-        return mould is null ? "-" : $"{F2(mould["built"], "wallMm")} / {F2(mould["built"], "baseMm")}{(Flag(mould, "rebuilt") == true ? " (rebuilt)" : "")}";
+        if (mould is null) return "-";
+
+        string share = Number(mould, "wallPctOfMouldLongestSide") is { } pct ? Invariant($" ({pct:0.0}%)") : "";
+        return $"{F2(mould["built"], "wallMm")} / {F2(mould["built"], "baseMm")}{share}{(Flag(mould, "rebuilt") == true ? " rebuilt" : "")}";
+    }
+
+    /// <summary>The thinner half's thinnest section, as a share of that half's longest side and in millimetres.</summary>
+    private static string Thinnest(JsonNode? quality)
+    {
+        if (quality?["halves"] is not JsonArray halves) return "-";
+
+        var thinner = halves.Select(half => half?["section"]).Where(section => Number(section, "thinnestPctOfLongestSide") is not null)
+            .OrderBy(section => Number(section, "thinnestPctOfLongestSide")).FirstOrDefault();
+        if (thinner is null) return "-";
+
+        double pct = Number(thinner, "thinnestPctOfLongestSide") ?? double.NaN;
+        return $"{Mark(pct, "0.0", pct < ThinSectionPctOfSide)} ({F2(thinner, "thinnestMm")})";
+    }
+
+    /// <summary>The half that tips over soonest: the tilt it falls at on its better end, and how tall it is for its footprint.</summary>
+    private static string Standing(JsonNode? quality)
+    {
+        if (quality?["halves"] is not JsonArray halves || halves.All(half => half?["standUp"] is null)) return "-";
+        if (NoFlatEnd(quality)) return "**nothing flat to stand on**";
+
+        var worse = halves.Select(half => half?["standUp"]).Where(stand => Number(stand, "tippingDeg") is not null)
+            .OrderBy(stand => Number(stand, "tippingDeg")).FirstOrDefault();
+        if (worse is null) return "-";
+
+        double tips = Number(worse, "tippingDeg") ?? double.NaN;
+        return $"{Mark(tips, "0", tips < UnsteadyTipDeg)} ({F1(worse, "slenderness")})";
     }
 
     private static IEnumerable<double> OfHalves(JsonNode? quality, string group, string key) =>

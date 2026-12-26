@@ -474,11 +474,13 @@ public partial class PartingScorecard
         // ------------------------------------------------------------ each sweep
         var sweeps = new Dictionary<string, object?>();
         var tiles = new List<Tile>();
-        string? onlySweep = Environment.GetEnvironmentVariable("FABOLUS_SCORECARD_SWEEP");
+        // One sweep by name, or several separated by commas; unset, all of them.
+        string[] onlySweeps = (Environment.GetEnvironmentVariable("FABOLUS_SCORECARD_SWEEP") ?? "")
+            .Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
         foreach (var sweep in Variants)
         {
-            if (!string.IsNullOrWhiteSpace(onlySweep) && !sweep.Name.Equals(onlySweep, StringComparison.OrdinalIgnoreCase))
+            if (onlySweeps.Length > 0 && !onlySweeps.Any(name => sweep.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
             var result = new Dictionary<string, object?>();

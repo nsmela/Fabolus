@@ -39,12 +39,15 @@ internal sealed class Camera
     private int _width;
     private int _height;
 
-    public static Camera Fit(IMesh mesh, View view, int width, int height, double margin = 0.92)
+    public static Camera Fit(IMesh mesh, View view, int width, int height, double margin = 0.92, Vector3? upward = null)
     {
         var forward = view.Look.Normalize();
 
         // Y is the app's pull/up axis, so seed with it unless the camera is looking straight down it.
+        // A caller that wants another way up in the picture (a mould stood on its base, say) names it.
         var seed = Math.Abs(forward.Dot(Vector3.UnitY)) > 0.99 ? Vector3.UnitZ : Vector3.UnitY;
+        if (upward is { } wanted && wanted.LengthSquared > 1e-12 && Math.Abs(forward.Dot(wanted.Normalize())) < 0.99)
+            seed = wanted.Normalize();
         var right = seed.Cross(forward).Normalize();
         var up = forward.Cross(right);
 
