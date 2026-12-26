@@ -1,5 +1,12 @@
 # l-03: the line as traced, at the thicker wall
 
+> **Added afterwards.** The moulds of this run had closed cavities. The scorecard's rebuild at a thicker
+> wall kept the fixture's lengths for the pour and vent channels, which stop 12 to 14.5 mm short of a
+> thicker top, so every mould rebuilt at this wall came out as two parts. That is mended in the
+> scorecard from commit 038c627. The line's figures here do not depend on the mould and stand; the
+> verdicts and the per-half figures were measured on those closed moulds and should be read with that
+> in mind. The runs of l-06 and l-07 at this wall are on moulds with the channels carried up.
+
 l-01 again (fairing off, `FABOLUS_LINE_FAIRING=off`) on moulds built again at the wall the owner
 chose from the ladders of pictures: 15 mm and 1.5% of the body's longest side more, for the wall,
 the base and the top alike (`--wall "1.5%+15"`). Each mould is rebuilt from its fixture's own

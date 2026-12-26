@@ -1,5 +1,12 @@
 # l-04: the traced line made fair, at the thicker wall
 
+> **Added afterwards.** The moulds of this run had closed cavities. The scorecard's rebuild at a thicker
+> wall kept the fixture's lengths for the pour and vent channels, which stop 12 to 14.5 mm short of a
+> thicker top, so every mould rebuilt at this wall came out as two parts. That is mended in the
+> scorecard from commit 038c627. The line's figures here do not depend on the mould and stand; the
+> verdicts and the per-half figures were measured on those closed moulds and should be read with that
+> in mind. The runs of l-06 and l-07 at this wall are on moulds with the channels carried up.
+
 l-02 again (the view's recipe: stiff over 3 mm, the middle half of the wall, on the body) on the
 moulds of l-03: wall, base and top of 15 mm and 1.5% of the body's longest side more
 (`--wall "1.5%+15"`). The loft and the height field only. Laid against l-03, which is the same
