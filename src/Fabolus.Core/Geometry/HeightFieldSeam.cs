@@ -75,13 +75,22 @@ internal sealed class HeightFieldSeam
     ///
     /// <para>
     /// A slope asked beside the line needs room. It lifts the face by most of a millimetre on its way
-    /// out from the line and gives that back over the next few. A mould with two millimetres of wall
-    /// has none of it to give: the half the face is lifted into has two millimetres over the line to
-    /// begin with, and where it was 1.2 mm thick at its thin end it is left with 0.2 (chin, attempt
-    /// s-07). With fifteen millimetres of wall the same lift is not seen.
+    /// out from the line and gives that back over the next few. Where the line runs two millimetres
+    /// under the top of a mould there is none of it to give: the half the face is lifted into has two
+    /// millimetres over the line to begin with, and where it was 1.2 mm thick at its thin end it was
+    /// left with 0.2 (chin in a mould with a wall of two, attempt s-07). With fifteen millimetres of
+    /// wall the same lift is not seen.
     /// </para>
     /// </summary>
     internal const double LeastRoomMm = 4.0;
+
+    /// <summary>
+    /// How far the line's direction has to lean toward a cell's other diagonal before the cell is
+    /// split along it, as half the sine of twice the angle between the line and a row of the grid: a
+    /// line within three degrees of a row or a column is as near one diagonal as the other, and the
+    /// cell is left as it is.
+    /// </summary>
+    private const double TurnFrom = 0.05;
 
     /// <summary>With this much of the mould round a point of the line, in mm, or more, the slope is asked in full; between <see cref="LeastRoomMm"/> and this, in part.</summary>
     internal const double FullRoomMm = 10.0;
@@ -157,6 +166,7 @@ internal sealed class HeightFieldSeam
     private readonly int[] _nearChain;
     private readonly int[] _nearSegment;
     private readonly double[] _nearT;
+    private readonly bool[] _tilted;
 
     /// <summary>How much of the line, in mm across the axis, is carried exactly, and how much there is.</summary>
     public (double Carried, double Whole) Length { get; private set; }
@@ -182,6 +192,7 @@ internal sealed class HeightFieldSeam
         _nearChain = new int[count];
         _nearSegment = new int[count];
         _nearT = new double[count];
+        _tilted = new bool[count];
     }
 
     /// <param name="runU">The slope the surface runs at wherever nothing bends it, as its rise per mm along U - see <see cref="HeightFieldLimits.RunU"/>.</param>
@@ -660,6 +671,7 @@ internal sealed class HeightFieldSeam
             leanU![n] = weight * gu[n];
             leanV![n] = weight * gv[n];
             leanShare![n] = weight;
+            _tilted[n] = weight > 0.0;
         }
 
         double[]? finestTop = null, finestBottom = null;
@@ -774,6 +786,7 @@ internal sealed class HeightFieldSeam
         if (_chains.Count == 0) return Carrying(solved, solved.Heights, null);
         var triangulation = new HeightFieldTriangulation(nu, nv, _layout.U0, _layout.V0, _layout.Cell);
         var heights = new List<double>(solved.Heights);
+        AlongTheLine(triangulation);
 
         // A node the line passes within a hair of would leave a sliver between them. It is moved onto
         // the line and becomes a point of it; the grid stays whole, since no node moves as far as a
@@ -844,6 +857,38 @@ internal sealed class HeightFieldSeam
         }
 
         return Carrying(solved, [.. heights.Take(count)], mesh);
+    }
+
+    /// <summary>
+    /// Splits every cell a slope is asked over along the diagonal nearer the line's direction.
+    ///
+    /// <para>
+    /// Beside the line the tilted surface is the line carried outward: straight along the line, and
+    /// bent across it where the tilt eases out. A cell split along the diagonal that runs with the
+    /// line has that edge in the surface. Split along the other it is folded across the bend, and with
+    /// every cell of the grid split the same way the face beside the line was toothed wherever the
+    /// line ran against the diagonal and smooth where it ran with it (attempt s-07). Where no slope
+    /// is asked nothing changes.
+    /// </para>
+    /// </summary>
+    private void AlongTheLine(HeightFieldTriangulation triangulation)
+    {
+        int nu = _layout.Nu, nv = _layout.Nv;
+        for (int j = 0; j + 1 < nv; j++)
+            for (int i = 0; i + 1 < nu; i++)
+            {
+                int nearest = -1;
+                foreach (int n in new[] { (j * nu) + i, (j * nu) + i + 1, ((j + 1) * nu) + i, ((j + 1) * nu) + i + 1 })
+                    if (nearest < 0 || _near[n] < _near[nearest]) nearest = n;
+                if (!_tilted[nearest]) continue;
+
+                var stations = _chains[_nearChain[nearest]];
+                Station a = stations[_nearSegment[nearest]], b = stations[(_nearSegment[nearest] + 1) % stations.Length];
+                double du = b.U - a.U, dv = b.V - a.V;
+
+                // The grid's own diagonal runs up to the right. Turned where the line runs down to the right.
+                if (du * dv < -TurnFrom * ((du * du) + (dv * dv))) triangulation.TurnCell(i, j);
+            }
     }
 
     private HeightFieldGrid Carrying(HeightFieldGrid solved, double[] heights, HeightFieldMesh? mesh) => new()

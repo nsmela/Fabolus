@@ -78,8 +78,8 @@ public sealed record HeightFieldOptions
     /// And it is asked only where there is mould to tilt into. Along a stretch of the line with less
     /// than four millimetres of the mould round it - to the mould's edge across the axis, to its top
     /// or to its bottom along the axis - nothing is asked, and from there to ten it is asked in part
-    /// (<see cref="HeightFieldSeam.LeastRoomMm"/>). A mould with a wall of two millimetres is cut as
-    /// it is with no slope asked.
+    /// (<see cref="HeightFieldSeam.LeastRoomMm"/>). In a mould with a wall of two millimetres that
+    /// leaves the slope asked only where the line runs well inside the body's outline.
     /// </para>
     /// </summary>
     public double LaunchDeg { get; init; }

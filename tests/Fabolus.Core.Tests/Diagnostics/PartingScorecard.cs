@@ -103,7 +103,8 @@ public partial class PartingScorecard
 
     /// <summary>
     /// Which axis the height field is built on: "fitted" for the line's own best-fit normal (the
-    /// default), "field" for the one chosen for a height field, "loft" for the one chosen for the loft.
+    /// default), "field" for the one chosen for a height field, "loft" for the one chosen for the loft,
+    /// "square" for the one chosen for a height field with ties broken toward square to the mould.
     /// FABOLUS_HEIGHTFIELD_AXIS overrides it for a scratch run.
     /// </summary>
     private static string HeightFieldAxis =>
@@ -185,9 +186,16 @@ public partial class PartingScorecard
             : PartingMeshAxisSource.LineFootprint,
         AxisFit = PartingAxisOptions.Default with
         {
-            Objective = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "field"
+            Objective = sweep == PartingMeshSweep.HeightField && HeightFieldAxis is "field" or "square"
                 ? PartingAxisObjective.HeightField
                 : PartingAxisObjective.Loft,
+
+            // "square": of the directions the line looks as good from, the one most nearly square to
+            // the direction the mould was carried up, so that the halves are pulled across the block
+            // and not on the slant. Measured in attempt s-08 and not what the view asks.
+            TieBreak = sweep == PartingMeshSweep.HeightField && HeightFieldAxis == "square"
+                ? PartingAxisTieBreak.SquarestToMould
+                : PartingAxisTieBreak.NearestFittedNormal,
         },
         Sweep = sweep,
 
@@ -848,7 +856,7 @@ public partial class PartingScorecard
             result["axis"] = new Dictionary<string, object?>
             {
                 ["direction"] = new[] { R(axis.X), R(axis.Y), R(axis.Z) },
-                ["chosenFor"] = HeightFieldAxis switch { "field" => "a height field", "loft" => "the loft", _ => "the line's plane" },
+                ["chosenFor"] = HeightFieldAxis switch { "field" => "a height field", "loft" => "the loft", "square" => "a height field, square to the mould", _ => "the line's plane" },
                 ["offFittedDeg"] = R1(along.TiltDeg),
                 ["footprintCrossings"] = along.FootprintCrossings,
                 ["footprintOverlaps"] = along.FootprintOverlaps,

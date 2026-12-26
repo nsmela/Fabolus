@@ -169,13 +169,15 @@ public class HeightFieldClearTests
     }
 
     [Theory]
-    [InlineData(false, 2)] // the line as it is traced
-    [InlineData(true, 4)]  // the line faired, as the view has it
-    public void CheckedSplit_OfLarynxSmallRebuilt_ClearsTheCrumbsItsFirstCutLeaves_AndSaysSo(bool faired, int crumbs)
+    [InlineData(false)] // the line as it is traced
+    [InlineData(true)]  // the line faired, as the view has it
+    public void CheckedSplit_OfLarynxSmallRebuilt_ClearsTheCrumbsItsFirstCutLeaves_AndSaysSo(bool faired)
     {
         // The body has, beside the line, a flap a few tenths of a millimetre thick with a pocket of
         // mould behind it, and places where the surface grazes its skin. The first cut leaves a
-        // crumb at each.
+        // crumb at each. How many depends on where the line runs to a tenth of a millimetre - two on
+        // the traced line, four or five on the faired one as the fairing has changed - so the count
+        // is taken from the first cut and not written down here.
         var mould = Rebuilt("larynx_small.3mf");
         var recipe = PartingMeshParameters.Default with
         {
@@ -192,7 +194,7 @@ public class HeightFieldClearTests
         {
             Source = PartingLineSource.ExtrusionBorder,
             PullDirection = Vector3.UnitY,
-            Fairing = faired ? PartingLineFairingOptions.Default : null,
+            Fairing = faired ? PartingLineFairingOptions.Default with { BackwardStepMm = 1.0 } : null,
         }).Value;
         var resolved = PartingMeshFeature.ResolveAxis(line, recipe).Value;
         var surface = _sut.GenerateFlangeSurface(line, [], resolved, body).Value;
@@ -203,14 +205,14 @@ public class HeightFieldClearTests
             .SelectMany(half => _engine.Evaluators.SeparateComponents(half).Value)
             .Where(PartingPieces.IsSpeck)
             .ToList();
-        left.Should().HaveCount(crumbs);
+        left.Should().NotBeEmpty();
         left.Should().OnlyContain(speck => PartingPieces.Volume(speck) < 0.5);
 
         // The checked split clears every one and returns two halves.
         var split = _sut.SplitHeightFieldVerified(mould, surface, body, resolved);
 
         split.IsSuccess.Should().BeTrue(split.IsFailure ? split.Error.Description : "");
-        split.Value.Report.SpecksCleared.Should().Be(crumbs);
+        split.Value.Report.SpecksCleared.Should().Be(left.Count);
         foreach (var half in new[] { split.Value.Positive, split.Value.Negative })
         {
             _engine.Evaluators.SeparateComponents(half).Value.Should().HaveCount(1);

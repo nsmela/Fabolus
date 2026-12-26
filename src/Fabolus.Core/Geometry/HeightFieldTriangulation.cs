@@ -100,6 +100,30 @@ public sealed class HeightFieldTriangulation
     }
 
     /// <summary>
+    /// Splits cell (i, j) of the grid along its other diagonal, the one from its (i+1, j) corner to its
+    /// (i, j+1) corner, before anything has been put in. Does nothing to a cell split that way already.
+    ///
+    /// <para>
+    /// Which diagonal a cell is split along is free as far as the plane goes: its four corners lie on
+    /// a circle, and nothing done afterwards turns it back. It is not free for the surface. Where the
+    /// surface bends one way and runs straight the other, the diagonal nearer the straight direction
+    /// lies in the surface, and the other is a chord across the bend: every cell folded along it is a
+    /// tooth.
+    /// </para>
+    /// </summary>
+    public void TurnCell(int i, int j)
+    {
+        if (i < 0 || j < 0 || i >= _cellsU || j >= _cellsV) return;
+
+        int lower = 2 * ((j * _cellsU) + i);
+        int a = (j * (_cellsU + 1)) + i, c = a + _cellsU + 2;
+        int k = EdgeOf(lower, c, a);
+        if (k < 0 || _across[(3 * lower) + k] < 0) return;
+
+        Flip(lower, k);
+    }
+
+    /// <summary>
     /// Puts a point in and returns its vertex: a new one, or the vertex already there when the point
     /// lands on one.
     /// </summary>

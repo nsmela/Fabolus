@@ -443,7 +443,8 @@ public partial class PartingSplitViewModel : ObservableObject, IViewState
     /// edge already or the mould is too thin round the line to tilt into (attempt s-07). At the wall
     /// the mould view builds, the skin under a millimetre against the cavity is less than half what
     /// it was on chin and scalp, and each half's thin end is within a twelfth of a wall of where it
-    /// was. A mould with a wall of two millimetres is cut as before.
+    /// was. In a mould with a wall of two millimetres the tilt is asked only where the line runs
+    /// well inside the body's outline, and no half's thin end is thinner for it.
     /// </summary>
     public const double HeightFieldLaunchDeg = 45.0;
 

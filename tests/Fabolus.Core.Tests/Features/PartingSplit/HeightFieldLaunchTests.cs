@@ -219,6 +219,69 @@ public class HeightFieldLaunchTests
         }
     }
 
+    /// <summary>
+    /// The angle, in degrees, between the two facets either side of every edge of the surface's mesh
+    /// whose middle lies from <paramref name="from"/> to <paramref name="to"/> mm outside the line:
+    /// those where the line runs with the diagonal every cell of the grid starts split along, and those
+    /// where it runs against it. Round a circle the two are the same surface seen in a mirror.
+    /// </summary>
+    private static (double[] With, double[] Against) Folds(HeightFieldGrid grid, double from, double to)
+    {
+        var mesh = grid.Mesh!;
+        Vector3 Normal(int t)
+        {
+            int a = mesh.Triangles[3 * t], b = mesh.Triangles[(3 * t) + 1], c = mesh.Triangles[(3 * t) + 2];
+            var pa = new Vector3(mesh.U[a], mesh.V[a], mesh.H[a]);
+            var pb = new Vector3(mesh.U[b], mesh.V[b], mesh.H[b]);
+            var pc = new Vector3(mesh.U[c], mesh.V[c], mesh.H[c]);
+            return (pb - pa).Cross(pc - pa).Normalize();
+        }
+
+        var first = new Dictionary<(int, int), int>();
+        List<double> with = [], against = [];
+        for (int t = 0; t < mesh.Triangles.Length / 3; t++)
+            for (int k = 0; k < 3; k++)
+            {
+                int p = mesh.Triangles[(3 * t) + k], q = mesh.Triangles[(3 * t) + ((k + 1) % 3)];
+                var edge = (Math.Min(p, q), Math.Max(p, q));
+                if (!first.TryGetValue(edge, out int other)) { first[edge] = t; continue; }
+
+                double u = 0.5 * (mesh.U[p] + mesh.U[q]), v = 0.5 * (mesh.V[p] + mesh.V[q]);
+                double out1 = Math.Sqrt((u * u) + (v * v)) - Ring(High);
+                if (out1 < from || out1 > to) continue;
+
+                // Within thirty degrees of a diagonal of the grid, where the two differ most. The
+                // line is a circle, so it runs at right angles to the bearing from its centre.
+                double along = 2.0 * u * v / ((u * u) + (v * v));
+                if (Math.Abs(along) < 0.5) continue;
+
+                double fold = Math.Acos(Math.Clamp(Normal(t).Dot(Normal(other)), -1.0, 1.0)) * 180.0 / Math.PI;
+                (along < 0.0 ? with : against).Add(fold);
+            }
+
+        return ([.. with], [.. against]);
+    }
+
+    [Fact]
+    public void Solve_AskedASlope_SplitsTheCellsBesideTheLineAlongIt_SoTheFaceIsFoldedNoMoreWhereTheLineRunsAgainstTheGrid()
+    {
+        // Every cell of the grid starts split along the diagonal that runs up to the right. Where the
+        // tilt eases out the face bends across the line and runs straight along it, so a cell split
+        // along the diagonal that crosses the line's direction is folded, every one the same way: a
+        // row of teeth beside the line wherever it runs down to the right, and none where it runs up.
+        var grid = Solved(Asked(ViewDeg, ViewReachMm, ViewBackMm));
+
+        var (with, against) = Folds(grid, 1.5, ViewReachMm);
+        with.Should().NotBeEmpty();
+        against.Should().NotBeEmpty();
+        double Worst(double[] folds) => folds.OrderBy(f => f).ElementAt((int)(0.95 * (folds.Length - 1)));
+        _out.WriteLine($"the sharpest twentieth of the folds beside the line: {Worst(with):F1} deg where it runs with the grid's diagonal ({with.Length} edges), " +
+            $"{Worst(against):F1} deg where it runs against it ({against.Length}); mean {with.Average():F1} and {against.Average():F1}");
+
+        Worst(against).Should().BeLessThan(1.25 * Worst(with));
+        against.Average().Should().BeLessThan(1.25 * with.Average());
+    }
+
     /// <summary>A block round the sphere with its top <paramref name="overMm"/> over the line, and fifteen millimetres of it or more every other way.</summary>
     private IMesh Block(double overMm) => _engine.Generators.GenerateBox(
         new Vector3(-Radius - 15.0, -Radius - 15.0, -Radius - 15.0), new Vector3(Radius + 15.0, Radius + 15.0, Height(High) + overMm)).Value;
