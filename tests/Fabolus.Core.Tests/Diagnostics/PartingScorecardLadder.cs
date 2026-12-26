@@ -45,6 +45,8 @@ public partial class PartingScorecard
         public List<Dictionary<string, object?>> Stands { get; } = [];
         public List<Dictionary<string, object?>> Exits { get; } = [];
         public List<List<SharpEdge>> Sharp { get; } = [];
+        public List<Dictionary<string, object?>> ThinEnds { get; } = [];
+        public List<ThinEndMark?> ThinMarks { get; } = [];
         public string Standing { get; set; } = "";
     }
 
@@ -149,6 +151,13 @@ public partial class PartingScorecard
 
                 var (mouldMin, mouldMax) = BoundsOf(mould.Mesh);
                 foreach (var piece in rung.Pieces) rung.Stands.Add(StandUpCard(piece, mouldMin.Z, mouldMax.Z));
+                for (int i = 0; i < rung.Pieces.Count; i++)
+                {
+                    using var pieceIndex = _engine.Spatial.BuildIndex(rung.Pieces[i]).Value;
+                    rung.ThinEnds.Add(ThinEndCard(rung.Pieces[i], pieceIndex, rung.Kinds[i], axis, mouldMin.Z, mouldMax.Z, built.WallMm, out var thinMark));
+                    rung.ThinMarks.Add(thinMark);
+                }
+
                 rung.Standing = StandingNote(rung.Stands);
             }
             catch (Exception e)
@@ -195,15 +204,16 @@ public partial class PartingScorecard
                     {
                         var by = axis * (i == 0 ? gap / 2.0 : -gap / 2.0);
                         MarkSharp(raster, camera, rung.Sharp[i], p => p + by);
+                        if (i < rung.ThinMarks.Count) MarkThinEnd(raster, camera, rung.ThinMarks[i], p => p + by);
                     }
 
                     static string Of(Dictionary<string, object?> card, string key) =>
                         card.TryGetValue(key, out object? value) && value is double number ? number.ToString("0", CultureInfo.InvariantCulture) : "-";
 
                     string note = ReferenceEquals(name, ways[0].Name)
-                        ? string.Create(CultureInfo.InvariantCulture, $"{rung.Pieces.Sum(PartingPieces.Volume) / 1000.0:0} cm³")
-                        : ReferenceEquals(name, ways[1].Name) ? rung.Standing
-                        : $"knife edge {string.Join(" / ", rung.Exits.Select(e => Of(e, "under45Mm")))} mm";
+                        ? string.Create(CultureInfo.InvariantCulture, $"{rung.Pieces.Sum(PartingPieces.Volume) / 1000.0:0} cm³ · {rung.Standing}")
+                        : ReferenceEquals(name, ways[1].Name) ? ThinEndsNote(rung.ThinEnds)
+                        : $"edge under 60°: {string.Join(" / ", rung.Exits.Select(e => Of(e, "under60Mm")))} mm, under 45°: {string.Join(" / ", rung.Exits.Select(e => Of(e, "under45Mm")))} mm";
                     tiles.Add(new Tile(label, raster, note));
                 }
             }
@@ -223,8 +233,8 @@ public partial class PartingScorecard
                 Path.Combine(directory, $"{id}-wall-ladder{suffix}.png"), tiles, rungs.Count, LadderTile, Options.Background,
                 $"{id}: the mould at each wall, split with the height field, halves pulled apart (upper half on the right; figures are upper / lower). Rows: over the shoulder, edge on, from above; one camera a row. Shares are of the body's longest side{bodyText}",
                 [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace),
-                 ("knife edge, where a half ends in an edge under 45° (thick: under 30°); its length is under the bottom row", MarkSharpColour),
-                 ("under the top row: volume of mould; under the middle row: the tilt each half falls over at", Options.Background)]);
+                 ("knife edge: a half ends in an edge under 45° (thick: under 30°)", MarkSharpColour), ("edge under 60°", MarkKeenColour), ("thinnest along the pull", MarkThinEndColour),
+                 ("under the rows: volume of mould and the tilt each half falls over at; each half's thickness along the pull where it is thinnest; length of edge under 60° and 45°", Options.Background)]);
         }
         finally
         {
@@ -244,6 +254,7 @@ public partial class PartingScorecard
                 ["pieceVolumesMm3"] = r.Pieces.Select(p => R1(PartingPieces.Volume(p))).ToArray(),
                 ["standUp"] = r.Stands,
                 ["exit"] = r.Exits,
+                ["thinEnd"] = r.ThinEnds,
                 ["problem"] = r.Problem,
                 ["ms"] = r.Ms,
             }).ToList(),
