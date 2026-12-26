@@ -122,7 +122,9 @@ public class PartingLineNoiseStudy
     /// <summary>
     /// The app's line faired at a grid of settings: how smooth it comes out, how far it lands from the
     /// line it started as, and how much of it is outside the middle of the wall or outside the wall.
-    /// FABOLUS_FAIRING_GRID picks the grid: "length", "wall", "surface", or all three by default.
+    /// FABOLUS_FAIRING_GRID picks the grid: "length", "wall", "surface", or all three by default;
+    /// also "one", "float", "facet", "lf", "pick" and "long". FABOLUS_FAIRING moves the setting the
+    /// grid is varied about, as for the pictures.
     /// </summary>
     [DiagnosticTheory]
     [InlineData("chin.3mf")]
@@ -151,8 +153,10 @@ public class PartingLineNoiseStudy
         var traced = _sut.GeneratePartingLineFromBody(body, LineRecipe).Value;
         string grid = Environment.GetEnvironmentVariable("FABOLUS_FAIRING_GRID")?.Trim().ToLowerInvariant() ?? "";
 
+        // Every grid varies one thing about a basis: the view's setting, or FABOLUS_FAIRING if set, so
+        // that the wall's share (say) can be swept at a length other than the default.
         var settings = new List<(string Name, PartingLineFairingOptions Options)>();
-        var basis = PartingLineFairingOptions.Default;
+        var basis = FairingFromEnvironment();
         if (grid is "" or "length")
             foreach (double length in new[] { 1.5, 2.5, 4.0, 6.0 })
                 settings.Add(($"L {length:F1}, wall {basis.WallShare:F2}, off 0", basis with { LengthMm = length }));
