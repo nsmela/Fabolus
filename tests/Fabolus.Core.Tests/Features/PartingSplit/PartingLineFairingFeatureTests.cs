@@ -35,7 +35,9 @@ public class PartingLineFairingFeatureTests
         PullDirection = Vector3.UnitY,
     };
 
-    private static PartingLineParameters Faired => Traced with { Fairing = PartingLineFairingOptions.Default };
+    /// <summary>The fairing the view asks for.</summary>
+    private static PartingLineParameters Faired =>
+        Traced with { Fairing = PartingLineFairingOptions.Default with { BackwardStepMm = 1.0 } };
 
     private BodyMesh Body(string file) => _sut.GetBodyMesh(
         SavedMoulds.Mould(SavedMoulds.Open(_engine, _fixture.GetAssetPath("3mf/" + file)).Value).Value).Value;
@@ -121,14 +123,38 @@ public class PartingLineFairingFeatureTests
         var body = Body(file);
 
         var traced = Line(body, Traced);
-        var faired = Line(body, Faired);
+        var faired = Line(body, Traced with { Fairing = PartingLineFairingOptions.Default });
+        var asked = Line(body, Faired);
 
         for (int l = 0; l < traced.Loops.Count; l++)
         {
+            // Sample by sample, for the fairing alone.
             var moved = traced.Loops[l].Zip(faired.Loops[l], (a, b) => a.DistanceTo(b)).ToArray();
             moved.Average().Should().BeLessThan(0.25, "the wobble taken out is a few tenths of a millimetre");
             moved.Max().Should().BeLessThan(2.0, "and nowhere is the line somewhere else on the rim");
+
+            // The view's line also has its short steps backwards closed, and that moves a sample along
+            // the line: further from where that sample was traced, no further from the trace. So this
+            // one is measured to the traced line and not to the sample of the same number.
+            var off = asked.Loops[l].Select(p => DistanceToLoop(p, traced.Loops[l])).ToArray();
+            off.Average().Should().BeLessThan(0.25, "the view's line is the faired one but for the steps it closes");
+            off.Max().Should().BeLessThan(2.0, "and it is nowhere somewhere else on the rim either");
         }
+    }
+
+    private static double DistanceToLoop(Vector3 point, IReadOnlyList<Vector3> loop)
+    {
+        double least = double.MaxValue;
+        for (int i = 0; i < loop.Count; i++)
+        {
+            var from = loop[i];
+            var along = loop[(i + 1) % loop.Count] - from;
+            double length = along.LengthSquared;
+            double share = length < 1e-18 ? 0.0 : Math.Clamp((point - from).Dot(along) / length, 0.0, 1.0);
+            least = Math.Min(least, point.DistanceTo(from + (along * share)));
+        }
+
+        return least;
     }
 
     [Theory]
@@ -158,10 +184,103 @@ public class PartingLineFairingFeatureTests
         }
     }
 
+    /// <summary>
+    /// On every loop of every saved body, and for the line that floats as well as the one on the
+    /// facets. A fair curve shortens a spike by sliding points along the rim, and a point that has slid
+    /// is beside a different stretch of wall from the one it was traced in: on larynx_large's small
+    /// rim four points ended a quarter to nine tenths of a millimetre outside a wall that necks there,
+    /// while well inside the bound of the wider wall they had come from.
+    /// </summary>
+    [Theory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void NoPointOfAFairedLine_IsOutsideTheWallItRunsIn(string file)
+    {
+        var body = Body(file);
+        var mesh = body.Mesh;
+
+        double wall = WallThickness.Measure(_engine, mesh, WallThicknessOptions.Default).Value.Statistics.Median;
+        var creases = RidgeDetection.FindRidgeContours(mesh, RidgeDetectionOptions.Default).Where(c => c.IsClosed).ToList();
+        var bands = PartingStrategy.Rims(creases, wall)
+            .Where(r => r.Kind == PartingRimKind.Wall)
+            .Select(r => new PartingBand(creases[r.ContourIndices[0]], creases[r.ContourIndices[1]]))
+            .ToList();
+
+        var outside = new List<string>();
+        foreach (var recipe in new[] { Faired, Floating(0.5) })
+        {
+            var faired = Line(body, recipe);
+            faired.Loops.Should().HaveCount(bands.Count, "every wall rim carries a loop of the line");
+
+            for (int l = 0; l < faired.Loops.Count; l++)
+            {
+                var loop = faired.Loops[l];
+                var band = bands.MinBy(b => loop.Average(p => Math.Min(
+                    PartingBand.Closest(p, b.First).Distance, PartingBand.Closest(p, b.Second).Distance)))!;
+
+                // The wall beside a point is the chord between the nearest points of its two creases,
+                // and the point is outside it when it lies beyond either end of that chord.
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    var a = PartingBand.Closest(loop[i], band.First).Point;
+                    var b = PartingBand.Closest(loop[i], band.Second).Point;
+                    var chord = b - a;
+                    double width = chord.Length;
+                    if (width < 1e-9) continue;
+
+                    double along = (loop[i] - a).Dot(chord) / width;
+                    double beyond = Math.Max(-along, along - width);
+                    if (beyond > OutsideTheWallMm)
+                        outside.Add(
+                            $"loop {l} point {i}, allowed {recipe.Fairing!.SurfaceToleranceMm:F1} mm off the surface: " +
+                            $"{beyond:F3} mm outside a wall {width:F2} mm wide");
+                }
+            }
+        }
+
+        outside.Should().BeEmpty("every point of the line is held inside the wall beside it, wherever along the rim it ends");
+    }
+
+    /// <summary>
+    /// Past either crease by more than this, in mm, is outside the wall. A point held at a crease is put
+    /// on the body's facets after it is put on the crease, and the two differ by less than this.
+    /// </summary>
+    private const double OutsideTheWallMm = 0.01;
+
+    [Theory]
+    [InlineData("chin.3mf")]
+    [InlineData("ear.3mf")]
+    [InlineData("eye.3mf")]
+    [InlineData("larynx_large.3mf")]
+    [InlineData("larynx_small.3mf")]
+    [InlineData("nose.3mf")]
+    [InlineData("scalp.3mf")]
+    [InlineData("test bolus standard.3mf")]
+    public void NoStepOfAFairedLine_IsShorterThanHalfItsSpacing(string file)
+    {
+        // Where the rim turns a corner of the body the fair curve's points gather: three of them in
+        // 1.2 mm on the small larynx, on a loop spaced at 1.5, and the loft's cutter folded through
+        // itself on those edges and nowhere else.
+        var faired = Line(Body(file), Faired);
+
+        for (int l = 0; l < faired.Loops.Count; l++)
+        {
+            var loop = faired.Loops[l];
+            var steps = Enumerable.Range(0, loop.Count).Select(i => loop[i].DistanceTo(loop[(i + 1) % loop.Count])).ToArray();
+            steps.Min().Should().BeGreaterThan(0.5 * steps.Average(), $"loop {l} is spaced at {steps.Average():F2} mm");
+        }
+    }
+
     // ---------------------------------------------------------------- a line allowed off the facets
 
     private static PartingLineParameters Floating(double mm) =>
-        Traced with { Fairing = PartingLineFairingOptions.Default with { SurfaceToleranceMm = mm } };
+        Traced with { Fairing = PartingLineFairingOptions.Default with { SurfaceToleranceMm = mm, BackwardStepMm = 1.0 } };
 
     [Theory]
     [InlineData("chin.3mf")]

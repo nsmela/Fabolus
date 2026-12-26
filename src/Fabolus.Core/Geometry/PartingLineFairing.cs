@@ -36,6 +36,14 @@ public sealed record PartingLineFairingOptions
     /// traced line instead. Fairing never takes a point further from the wall's middle than the larger
     /// of this share and where the trace had it; it does not centre a line the trace left off centre.
     /// </para>
+    ///
+    /// <para>
+    /// The wall, the share of it and where the trace was are all those of the place a point is, not of
+    /// the place it was traced: a fair curve shortens a spike by sliding points along the rim, and a
+    /// point that has slid is beside another piece of wall. And up to a share of one, a point is not
+    /// left outside the two creases beside it, unless the trace had it there and it could not be
+    /// brought in.
+    /// </para>
     /// </summary>
     public double WallShare { get; init; } = 0.5;
 
@@ -81,6 +89,23 @@ public sealed record PartingLineFairingOptions
 
     /// <summary>How many rounds the solve may take. It stops early once nothing moves.</summary>
     public int MaxIterations { get; init; } = 400;
+
+    /// <summary>
+    /// The longest step backwards that is closed up, in mm; zero, the default, leaves every step as it
+    /// is. Seen along the outer loop's own best-fit normal a line goes once round its centroid, and
+    /// where it climbs steeply a sample can land a fraction of a millimetre behind the one before it.
+    /// The two samples of such a step are moved apart along the line until the second is level with
+    /// the first.
+    ///
+    /// <para>
+    /// A surface swept outward from the line folds over on itself along the whole of such a step,
+    /// however short it is, and the only other way to be rid of the fold is to look at the line from
+    /// somewhere else: on one saved body a step of 0.4 mm moved the pull axis thirteen degrees. A
+    /// step longer than this is the shape of the line - a horseshoe runs backwards for most of a turn
+    /// - and is left alone.
+    /// </para>
+    /// </summary>
+    public double BackwardStepMm { get; init; }
 
     public static PartingLineFairingOptions Default { get; } = new();
 }
@@ -161,6 +186,21 @@ public static class PartingLineFairing
     /// </summary>
     private const double LongestReachMm = 1.0;
 
+    /// <summary>Outside the wall by less than this, in mm, a point is in it.</summary>
+    private const double WallSettledMm = 1e-4;
+
+    /// <summary>
+    /// How many times the way from a point outside its wall to the middle of that wall is halved to
+    /// find where it comes inside: to a sixty-fourth of the way, a few hundredths of a millimetre.
+    /// </summary>
+    private const int Halvings = 6;
+
+    /// <summary>
+    /// How far along the rim from where it was traced a point is looked for, in mm. Further than any
+    /// point has been seen to slide.
+    /// </summary>
+    private const double SlideMm = 3.0;
+
     /// <summary>Fairs every loop of a line against the rim wall each one runs in.</summary>
     public static PartingLine Fair(
         PartingLine line, IReadOnlyList<PartingBand> bands, PartingLineFairingOptions? options = null,
@@ -168,11 +208,183 @@ public static class PartingLineFairing
     {
         if (line is null) return line!;
 
+        options ??= PartingLineFairingOptions.Default;
+
         var faired = new List<IReadOnlyList<Vector3>>(line.Loops.Count);
         foreach (var loop in line.Loops)
             faired.Add(Fair(loop.ToArray(), Nearest(loop, bands), out _, options, projector));
 
+        // The outer loop is the one a pull axis is read from and a surface is swept round.
+        if (options.BackwardStepMm > 0.0 && faired.Count > 0)
+            faired[0] = WithoutBackwardSteps(faired[0], options.BackwardStepMm, options.SurfaceToleranceMm > 0.0 ? null : projector, out _);
+
         return new PartingLine(faired);
+    }
+
+    /// <summary>How far past level the two ends of a closed step are put, in mm, so that they stay past it.</summary>
+    private const double PastLevelMm = 0.05;
+
+    /// <summary>How finely the place where a step backwards closes is looked for along the line, in mm.</summary>
+    private const double CloseStepMm = 0.05;
+
+    /// <summary>
+    /// A closed loop with its short backward steps closed up - see
+    /// <see cref="PartingLineFairingOptions.BackwardStepMm"/>. Backwards is round the loop's centroid
+    /// as seen along its best-fit normal, against the way the loop as a whole goes.
+    ///
+    /// <para>
+    /// A step is closed by moving its two samples apart along the line they are on - the first back
+    /// the way it came, the second on - by the same distance, and no further than it takes for the
+    /// second to be level with the first. The line between them is then one longer step that does not
+    /// go backwards. The <see cref="SpacedWith"/> samples either side make room along the line they
+    /// already draw - each step gives up length in proportion to what it has over the shortest a
+    /// step may be - so that no step is left short, and nothing further off is touched.
+    /// </para>
+    ///
+    /// <para>
+    /// A step that will not close this way is left: one among others that go backwards, or one whose
+    /// samples would have to go further than the room the samples beside them leave.
+    /// </para>
+    /// </summary>
+    /// <param name="projector">Puts each moved sample back on the body, or null to leave it on the line it was moved along.</param>
+    /// <param name="closed">How many steps were closed.</param>
+    public static IReadOnlyList<Vector3> WithoutBackwardSteps(
+        IReadOnlyList<Vector3> loop, double longestMm, ISurfaceProjector? projector, out int closed)
+    {
+        closed = 0;
+        int n = loop.Count;
+        if (n < 4 * (SpacedWith + 1) || longestMm <= 0.0) return loop;
+
+        var normal = PartingAxisFit.FittedNormal(loop);
+        if (normal == Vector3.Zero) return loop;
+
+        var u = Math.Abs(normal.X) < 0.9 ? normal.Cross(Vector3.UnitX).Normalize() : normal.Cross(Vector3.UnitY).Normalize();
+        var v = normal.Cross(u);
+
+        var points = loop.ToArray();
+        var centre = Vector3.Zero;
+        double perimeter = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+            centre += points[i];
+            perimeter += points[i].DistanceTo(points[(i + 1) % n]);
+        }
+
+        centre /= n;
+        double shortest = ShortestStepShare * perimeter / n;
+
+        double Bearing(Vector3 p) => Math.Atan2((p - centre).Dot(v), (p - centre).Dot(u));
+        static double Wrap(double angle) => angle - (Math.Tau * Math.Round(angle / Math.Tau));
+
+        double turning = 0.0;
+        for (int i = 0; i < n; i++) turning += Wrap(Bearing(points[(i + 1) % n]) - Bearing(points[i]));
+        double way = turning >= 0.0 ? 1.0 : -1.0;
+
+        double Forward(Vector3 from, Vector3 to) => way * Wrap(Bearing(to) - Bearing(from));
+        int At(int i) => ((i % n) + n) % n;
+
+        const int reach = SpacedWith;
+        var before = new Vector3[reach + 1];
+        var after = new Vector3[reach + 1];
+        var run = new Vector3[(2 * reach) + 2];
+
+        for (int pass = 0; pass < 4; pass++)
+        {
+            bool any = false;
+            for (int i = 0; i < n; i++)
+            {
+                int j = At(i + 1);
+                double step = Forward(points[i], points[j]);
+                if (step >= 0.0) continue;
+
+                var arm = points[j] - centre;
+                double radius = Math.Sqrt(Math.Pow(arm.Dot(u), 2.0) + Math.Pow(arm.Dot(v), 2.0));
+                if (radius < 1e-6 || -step * radius > longestMm) continue;
+
+                // The line either side of the step, each read away from it: before[0] is the step's
+                // first sample and before[reach] the last sample left alone that way.
+                for (int k = 0; k <= reach; k++)
+                {
+                    before[k] = points[At(i - k)];
+                    after[k] = points[At(j + k)];
+                }
+
+                double room = Math.Min(Room(before, shortest), Room(after, shortest));
+                double level = PastLevelMm / radius;
+
+                bool done = false;
+                for (double apart = CloseStepMm; apart <= room && !done; apart += CloseStepMm)
+                {
+                    // run: the samples from the one left alone before the step to the one left alone
+                    // after it, in the loop's own order.
+                    for (int k = 0; k < reach; k++)
+                    {
+                        run[reach - k] = OnTheBody(MovedAlong(before, apart, k, shortest));
+                        run[reach + 1 + k] = OnTheBody(MovedAlong(after, apart, k, shortest));
+                    }
+
+                    run[0] = before[reach];
+                    run[^1] = after[reach];
+
+                    if (Forward(run[reach], run[reach + 1]) < level) continue;
+
+                    done = true;
+                    for (int k = 0; k + 1 < run.Length && done; k++) done = Forward(run[k], run[k + 1]) > 0.0;
+                }
+
+                if (!done) continue;
+
+                for (int k = 0; k < reach; k++)
+                {
+                    points[At(i - k)] = run[reach - k];
+                    points[At(j + k)] = run[reach + 1 + k];
+                }
+
+                closed++;
+                any = true;
+            }
+
+            if (!any) break;
+        }
+
+        return closed == 0 ? loop : points;
+
+        Vector3 OnTheBody(Vector3 point) => projector is null ? point : projector.Project(point);
+
+        // How far the first sample of a stretch can be moved along it: what its steps have between
+        // them over the shortest a step may be.
+        static double Room(Vector3[] line, double shortest)
+        {
+            double room = 0.0;
+            for (int k = 0; k + 1 < line.Length; k++) room += Math.Max(0.0, line[k].DistanceTo(line[k + 1]) - shortest);
+            return room;
+        }
+
+        // Where sample k of a stretch goes when its first sample is moved `apart` along it and its
+        // last stays: every step gives up length in proportion to what it has over the shortest.
+        static Vector3 MovedAlong(Vector3[] line, double apart, int k, double shortest)
+        {
+            double room = Room(line, shortest);
+            if (room <= 0.0) return line[k];
+
+            double target = apart;
+            for (int s = 0; s < k; s++)
+            {
+                double piece = line[s].DistanceTo(line[s + 1]);
+                target += piece - (apart * Math.Max(0.0, piece - shortest) / room);
+            }
+
+            for (int s = 0; s + 1 < line.Length; s++)
+            {
+                double piece = line[s].DistanceTo(line[s + 1]);
+                if (target <= piece || s + 2 == line.Length)
+                    return piece < 1e-12 ? line[s] : line[s].LerpTo(line[s + 1], Math.Min(1.0, target / piece));
+
+                target -= piece;
+            }
+
+            return line[^1];
+        }
     }
 
     /// <summary>Fairs one loop.</summary>
@@ -239,7 +451,43 @@ public static class PartingLineFairing
                 point = Place(point, tolerance);
             }
 
-            return point;
+            return Within(i, point, tolerance);
+        }
+
+        // The share is of the wall as it was read at each traced point, and between two of those the
+        // wall is taken to run evenly. Where it does not - a rim that necks to a third of its width in
+        // two millimetres - a point inside its share can still be outside the creases, so those are
+        // looked at themselves, and a point outside them is brought back toward the middle of the wall
+        // until it is not. The middle is inside whatever the creases do, so this always ends, and
+        // never by more than half the wall.
+        Vector3 Within(int i, Vector3 point, double tolerance)
+        {
+            if (wall.Outside(i, point) <= WallSettledMm) return point;
+
+            var middle = wall.Middle(i, point);
+            if (projector is not null) middle = Place(middle, tolerance);
+            if (wall.Outside(i, middle) > WallSettledMm) return point;
+
+            double low = 0.0, high = 1.0;
+            var kept = middle;
+            for (int halving = 0; halving < Halvings; halving++)
+            {
+                double share = (low + high) * 0.5;
+                var tried = point + ((middle - point) * share);
+                if (projector is not null) tried = Place(tried, tolerance);
+
+                if (wall.Outside(i, tried) <= WallSettledMm)
+                {
+                    high = share;
+                    kept = tried;
+                }
+                else
+                {
+                    low = share;
+                }
+            }
+
+            return kept;
         }
 
         var fair = Solve(loop, stiffness, (i, p, near) => Hold(i, p, near, fitTolerance), options.MaxIterations, out int iterations);
@@ -250,6 +498,17 @@ public static class PartingLineFairing
         var result = new Vector3[n];
         for (int i = 0; i < n; i++)
             result[i] = projector is null ? fair[i] : Place(fair[i], keptTolerance);
+
+        // Handed on with no step much shorter than the rest. Where the line turns a corner of the body
+        // the points gather - three of them in a millimetre on a loop spaced at one and a half - and a
+        // surface built out from the line a sample at a time folds on edges that short. The stretch
+        // they gathered in is walked again at equal steps, and each point of it put back on the skin
+        // and inside the wall as before. The rest of the loop is not touched.
+        foreach (int i in SpacedOut(result, spacing))
+        {
+            if (projector is not null) result[i] = Place(result[i], keptTolerance);
+            result[i] = Within(i, result[i], keptTolerance);
+        }
 
         var moved = new double[n];
         double offSurface = 0.0;
@@ -435,8 +694,17 @@ public static class PartingLineFairing
     // ---------------------------------------------------------------- the wall
 
     /// <summary>
-    /// Where the rim wall is at each point of a loop: its middle, the direction across it, and how far
-    /// either side of the middle the line may go.
+    /// The rim wall along a loop: at each traced point its middle, the direction across it and how far
+    /// either side of the middle the line may go, and between two traced points all three taken to run
+    /// evenly from one to the next.
+    ///
+    /// <para>
+    /// A point is held to the wall where it is, which is not always where it was traced. A fair curve
+    /// shortens a spike by sliding its points along the rim as well as across it, and on one rim of
+    /// the saved bodies four points slid a millimetre or two from where the wall is five wide to where
+    /// it necks to under two. Held to the wall they were traced in, they sat well inside that wall's
+    /// bound and outside the wall they had arrived at.
+    /// </para>
     /// </summary>
     private sealed class Wall
     {
@@ -444,13 +712,28 @@ public static class PartingLineFairing
         private readonly Vector3[] _across;
         private readonly double[] _reach;
 
+        // What a point is found along: the loop as it was traced.
+        private readonly Vector3[] _along;
+        private readonly int _slide;
+
+        private readonly Crease? _first;
+        private readonly Crease? _second;
+        private readonly double _believedMm;
+
         public int Bounded { get; }
 
-        private Wall(Vector3[] middle, Vector3[] across, double[] reach)
+        private Wall(
+            Vector3[] middle, Vector3[] across, double[] reach, Vector3[]? along = null, int slide = 0,
+            Crease? first = null, Crease? second = null, double believedMm = 0.0)
         {
             _middle = middle;
             _across = across;
             _reach = reach;
+            _along = along ?? [];
+            _slide = slide;
+            _first = first;
+            _second = second;
+            _believedMm = believedMm;
             Bounded = reach.Count(double.IsFinite);
         }
 
@@ -466,14 +749,14 @@ public static class PartingLineFairing
                 band.First.Points.Count < 8 || band.Second.Points.Count < 8 || !band.First.IsClosed || !band.Second.IsClosed)
                 return new Wall(middle, across, reach);
 
-            var first = band.First.Points.ToArray();
-            var second = band.Second.Points.ToArray();
+            var first = new Crease(band.First.Points.ToArray(), loop, SlideMm);
+            var second = new Crease(band.Second.Points.ToArray(), loop, SlideMm);
 
             var width = new double[n];
             for (int i = 0; i < n; i++)
             {
-                var a = Closest(loop[i], first);
-                var b = Closest(loop[i], second);
+                var a = first.Closest(i, loop[i]);
+                var b = second.Closest(i, loop[i]);
                 var chord = b - a;
 
                 width[i] = chord.Length;
@@ -516,50 +799,279 @@ public static class PartingLineFairing
                 reach[i] = Math.Max(share, traced);
             }
 
-            return new Wall(middle, across, reach);
+            int slide = Math.Min((int)Math.Ceiling(SlideMm / Math.Max(spacing, 1e-6)) + 1, (n - 1) / 2);
+            // More than the whole wall asked for is leave to go outside it, and the creases are not
+            // looked at again.
+            return options.WallShare <= 1.0
+                ? new Wall(middle, across, reach, loop, slide, first, second, median * BelievedWidthRatio)
+                : new Wall(middle, across, reach, loop, slide);
+        }
+
+        /// <summary>
+        /// Which two traced points <paramref name="point"/> is now between, and how far from the first
+        /// to the second: the nearest place on the loop within the stretch point <paramref name="i"/>
+        /// can have slid along.
+        /// </summary>
+        private (int From, int To, double Share) Beside(int i, Vector3 point)
+        {
+            int n = _reach.Length;
+            if (_along.Length != n || _slide == 0) return (i, i, 0.0);
+
+            int from = i, to = i;
+            double share = 0.0, best = double.MaxValue;
+
+            for (int k = -_slide; k < _slide; k++)
+            {
+                int a = (((i + k) % n) + n) % n;
+                int b = (a + 1) % n;
+
+                var ab = _along[b] - _along[a];
+                double lengthSquared = ab.LengthSquared;
+                double t = lengthSquared < 1e-12 ? 0.0 : Math.Clamp((point - _along[a]).Dot(ab) / lengthSquared, 0.0, 1.0);
+
+                double squared = point.DistanceSquared(_along[a] + (ab * t));
+                if (squared >= best) continue;
+
+                best = squared;
+                (from, to, share) = (a, b, t);
+            }
+
+            return (from, to, share);
+        }
+
+        /// <summary>The wall where <paramref name="point"/> is. False where it is not known there.</summary>
+        private bool Read(int i, Vector3 point, out Vector3 middle, out Vector3 across, out double reach)
+        {
+            var (from, to, share) = Beside(i, point);
+
+            middle = _middle[from].LerpTo(_middle[to], share);
+            across = _across[from].LerpTo(_across[to], share);
+            reach = _reach[from] + ((_reach[to] - _reach[from]) * share);
+
+            double length = across.Length;
+            if (!double.IsFinite(_reach[from]) || !double.IsFinite(_reach[to]) || length < 1e-9) return false;
+
+            across /= length;
+            return true;
         }
 
         /// <summary>The point brought back inside the wall's bound, along the direction across the wall.</summary>
         public Vector3 Hold(int i, Vector3 point)
         {
-            if (!double.IsFinite(_reach[i])) return point;
+            if (!Read(i, point, out var middle, out var across, out double reach)) return point;
 
-            double off = (point - _middle[i]).Dot(_across[i]);
-            if (Math.Abs(off) <= _reach[i]) return point;
+            double off = (point - middle).Dot(across);
+            if (Math.Abs(off) <= reach) return point;
 
-            return point - (_across[i] * (off - (Math.Sign(off) * _reach[i])));
+            return point - (across * (off - (Math.Sign(off) * reach)));
+        }
+
+        /// <summary>
+        /// The middle of the wall where <paramref name="point"/> is: half way between the nearest
+        /// points of the two creases, where those are looked at.
+        /// </summary>
+        public Vector3 Middle(int i, Vector3 point)
+        {
+            if (_first is not null && _second is not null)
+                return (_first.Closest(i, point) + _second.Closest(i, point)) * 0.5;
+
+            var (from, to, share) = Beside(i, point);
+            return _middle[from].LerpTo(_middle[to], share);
+        }
+
+        /// <summary>
+        /// How far outside the two creases beside it <paramref name="point"/> is, in mm along the
+        /// chord between their nearest points: negative inside. Not outside at all where the creases
+        /// are not looked at, or where the two nearest crease points are too far apart to be across
+        /// one wall from each other.
+        /// </summary>
+        public double Outside(int i, Vector3 point)
+        {
+            if (_first is null || _second is null) return double.NegativeInfinity;
+
+            var a = _first.Closest(i, point);
+            var chord = _second.Closest(i, point) - a;
+
+            double width = chord.Length;
+            if (width > _believedMm || width < 1e-9) return double.NegativeInfinity;
+
+            double along = (point - a).Dot(chord) / width;
+            return Math.Max(-along, along - width);
         }
 
         public bool IsAtBound(int i, Vector3 point) =>
-            double.IsFinite(_reach[i]) &&
-            Math.Abs((point - _middle[i]).Dot(_across[i])) >= _reach[i] - 0.02;
+            Read(i, point, out var middle, out var across, out double reach) &&
+            Math.Abs((point - middle).Dot(across)) >= reach - 0.02;
+    }
+
+    /// <summary>
+    /// One crease of a rim wall, asked again and again for its nearest point to each point of a loop
+    /// as that point moves. Every answer is the nearest point of the whole crease; the short lists are
+    /// only how it is found without looking at all of it each time.
+    /// </summary>
+    private sealed class Crease
+    {
+        private readonly Vector3[] _points;
+        private readonly Vector3[] _from;
+        private readonly int[][] _near;
+        private readonly int[] _all;
+        private readonly double _slideSquared;
+
+        /// <param name="closedLoop">The crease.</param>
+        /// <param name="from">Where each point that will ask starts.</param>
+        /// <param name="slideMm">How far from its start a point may be and still be answered from its short list.</param>
+        public Crease(Vector3[] closedLoop, Vector3[] from, double slideMm)
+        {
+            _points = closedLoop;
+            _from = from;
+            _slideSquared = slideMm * slideMm;
+
+            int m = closedLoop.Length;
+            _all = Enumerable.Range(0, m).ToArray();
+            _near = new int[from.Length][];
+
+            // A point within slideMm of its start is no further from the crease than its start was
+            // plus slideMm, so the segment nearest it is within that plus slideMm again of the start.
+            var distance = new double[m];
+            var kept = new List<int>();
+            for (int i = 0; i < from.Length; i++)
+            {
+                double least = double.MaxValue;
+                for (int s = 0; s < m; s++)
+                {
+                    distance[s] = Math.Sqrt(from[i].DistanceSquared(On(from[i], s)));
+                    least = Math.Min(least, distance[s]);
+                }
+
+                double within = least + (2.0 * slideMm) + 1e-9;
+                kept.Clear();
+                for (int s = 0; s < m; s++)
+                    if (distance[s] <= within) kept.Add(s);
+
+                _near[i] = kept.ToArray();
+            }
+        }
+
+        /// <summary>The crease's nearest point to <paramref name="from"/>, which is where point <paramref name="i"/> now is.</summary>
+        public Vector3 Closest(int i, Vector3 from)
+        {
+            var segments = from.DistanceSquared(_from[i]) <= _slideSquared ? _near[i] : _all;
+
+            var best = from;
+            double bestSquared = double.MaxValue;
+            foreach (int s in segments)
+            {
+                var on = On(from, s);
+                double squared = from.DistanceSquared(on);
+                if (squared >= bestSquared) continue;
+
+                bestSquared = squared;
+                best = on;
+            }
+
+            return best;
+        }
+
+        private Vector3 On(Vector3 from, int segment)
+        {
+            var a = _points[segment];
+            var ab = _points[(segment + 1) % _points.Length] - a;
+
+            double lengthSquared = ab.LengthSquared;
+            double t = lengthSquared < 1e-12 ? 0.0 : Math.Clamp((from - a).Dot(ab) / lengthSquared, 0.0, 1.0);
+            return a + (ab * t);
+        }
     }
 
     // ---------------------------------------------------------------- helpers
 
-    private static Vector3 Closest(Vector3 from, Vector3[] closedLoop)
-    {
-        int n = closedLoop.Length;
-        var best = from;
-        double bestSquared = double.MaxValue;
+    /// <summary>
+    /// The shortest step a loop may be handed on with, as a share of its spacing. A stretch with a
+    /// shorter one in it is spaced out again.
+    /// </summary>
+    private const double ShortestStepShare = 0.6;
 
+    /// <summary>
+    /// How many steps either side of a short one are spaced out with it: enough of the loop for the
+    /// points that gathered to have somewhere to go.
+    /// </summary>
+    private const int SpacedWith = 3;
+
+    /// <summary>
+    /// Spaces out, in place, each stretch of the closed loop that has a step shorter than
+    /// <see cref="ShortestStepShare"/> of <paramref name="spacing"/> in it: the points inside the
+    /// stretch are put at equal steps along the line the stretch already draws, and its two ends stay
+    /// where they are. Returns the points that were moved.
+    /// </summary>
+    private static List<int> SpacedOut(Vector3[] points, double spacing)
+    {
+        int n = points.Length;
+        var moved = new List<int>();
+
+        // The steps to be evened: each short one, and those either side of it.
+        var marked = new bool[n];
+        bool any = false;
         for (int i = 0; i < n; i++)
         {
-            var a = closedLoop[i];
-            var ab = closedLoop[(i + 1) % n] - a;
+            if (points[i].DistanceTo(points[(i + 1) % n]) >= ShortestStepShare * spacing) continue;
 
-            double lengthSquared = ab.LengthSquared;
-            double t = lengthSquared < 1e-12 ? 0.0 : Math.Clamp((from - a).Dot(ab) / lengthSquared, 0.0, 1.0);
-
-            var on = a + (ab * t);
-            double squared = from.DistanceSquared(on);
-            if (squared >= bestSquared) continue;
-
-            bestSquared = squared;
-            best = on;
+            any = true;
+            for (int k = -SpacedWith; k <= SpacedWith; k++) marked[((i + k) % n + n) % n] = true;
         }
 
-        return best;
+        if (!any) return moved;
+
+        // A step that is not marked, to start the walk round from; with none, the whole loop is one
+        // stretch with no ends to keep.
+        int start = Array.IndexOf(marked, false);
+        if (start < 0)
+        {
+            var even = Resample(points, n);
+            for (int i = 0; i < n; i++)
+            {
+                points[i] = even[i];
+                moved.Add(i);
+            }
+
+            return moved;
+        }
+
+        var before = (Vector3[])points.Clone();
+        int at = 1;
+        while (at <= n)
+        {
+            int first = (start + at) % n;
+            if (!marked[first])
+            {
+                at++;
+                continue;
+            }
+
+            // Steps first .. first + count - 1 are marked: points first .. first + count, ends kept.
+            int count = 0;
+            while (marked[(first + count) % n]) count++;
+
+            var along = new double[count + 1];
+            for (int k = 0; k < count; k++)
+                along[k + 1] = along[k] + before[(first + k) % n].DistanceTo(before[(first + k + 1) % n]);
+
+            int segment = 0;
+            for (int k = 1; k < count; k++)
+            {
+                double target = along[count] * k / count;
+                while (segment < count - 1 && along[segment + 1] < target) segment++;
+
+                double length = along[segment + 1] - along[segment];
+                double share = length < 1e-12 ? 0.0 : (target - along[segment]) / length;
+                int index = (first + k) % n;
+                points[index] = before[(first + segment) % n].LerpTo(before[(first + segment + 1) % n], share);
+                moved.Add(index);
+            }
+
+            at += count;
+        }
+
+        return moved;
     }
 
     /// <summary>A closed curve as <paramref name="count"/> points evenly spaced along its length.</summary>

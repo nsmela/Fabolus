@@ -65,8 +65,80 @@ public class PartingAxisFitTests
 
         var chosen = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { Objective = PartingAxisObjective.Loft });
 
-        chosen.BackSteps.Should().Be(0, "a loft folds at every step backwards, so where a direction has none, none is what it gets");
+        fitted.BackwardDeg.Should().BeGreaterThan(PartingAxisOptions.Default.BackwardToleranceDeg, "the step back is built longer than the margin");
         chosen.TiltDeg.Should().BeGreaterThan(0.0);
+        chosen.BackwardDeg.Should().BeLessThan(fitted.BackwardDeg,
+            "a loft folds where its line runs backwards, and the normal is left for a direction that runs back less when the saving is more than the margin");
+    }
+
+    [Fact]
+    public void Choose_ForALoft_StaysOnTheFittedNormalForAStepBackOfOneSample()
+    {
+        // The same ring with one sample put a third of a millimetre behind the one before it where it
+        // climbs: what a traced line does by chance, and what moved the axis of two saved bodies by
+        // 8 and 13 degrees when any step backwards at all was enough to leave the normal for.
+        var loop = Ring(d => (30.0, d is >= 100 and <= 160 ? 6.0 * (d - 100) / 60.0 : d is > 160 and <= 220 ? 6.0 * (220 - d) / 60.0 : 0.0));
+        loop[65] = Point(127.4, 30.0, loop[65].Y);
+        var line = new PartingLine([loop]);
+
+        var fitted = PartingAxisFit.Score(line, PartingAxisFit.FittedNormal(line.Loops[0]));
+        fitted.BackSteps.Should().Be(1, "sample 65 is at 127.4 degrees and the one before it at 128");
+        fitted.BackwardDeg.Should().BeLessThan(PartingAxisOptions.Default.BackwardToleranceDeg);
+
+        var chosen = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { Objective = PartingAxisObjective.Loft });
+
+        chosen.TiltDeg.Should().BeLessThan(1e-3, "one sample out of place is not the way the line goes");
+    }
+
+    [Fact]
+    public void Choose_GivenTwoLinesAFractionOfAMillimetreApart_GivesThemTheSameAxis()
+    {
+        // A ring that climbs and comes down, and the same ring with every sample moved a fifth of a
+        // millimetre one way or the other along the axis and round the ring.
+        (double Radius, double Height) Shape(double d) =>
+            (30.0, d is >= 100 and <= 160 ? 8.0 * (d - 100) / 60.0 : d is > 160 and <= 220 ? 8.0 * (220 - d) / 60.0 : 0.0);
+
+        var smooth = Ring(Shape);
+        var rough = new List<Vector3>();
+        for (int i = 0; i < smooth.Count; i++)
+        {
+            double degrees = (2.0 * i) + (0.38 * Math.Sin(i * 2.399));
+            var (radius, height) = Shape(2.0 * i);
+            rough.Add(Point(degrees, radius + (0.2 * Math.Sin(i * 1.7)), height + (0.2 * Math.Cos(i * 2.9))));
+        }
+
+        foreach (var objective in new[] { PartingAxisObjective.Loft, PartingAxisObjective.HeightField })
+        {
+            var options = PartingAxisOptions.Default with { Objective = objective };
+            var one = PartingAxisFit.Choose(new PartingLine([smooth]), options).Axis;
+            var other = PartingAxisFit.Choose(new PartingLine([rough]), options).Axis;
+
+            double apart = Math.Acos(Math.Clamp(Math.Abs(one.Dot(other)), 0.0, 1.0)) * 180.0 / Math.PI;
+            apart.Should().BeLessThan(1.0, $"the two lines are the same line to a fifth of a millimetre ({objective})");
+        }
+    }
+
+    [Fact]
+    public void Choose_AskedForTheAxisSquarestToTheMould_TakesItFromTheDirectionsThatAreNoWorse()
+    {
+        // A flat ring leaning 15 degrees off square to the mould's own axis: every direction round its
+        // normal is as good as the normal, so the one nearest square is as far toward it as the bound
+        // lets the axis go.
+        double lean = 15.0 * Math.PI / 180.0;
+        var loop = Ring(_ => (30.0, 0.0))
+            .Select(p => new Vector3(p.X, (p.Y * Math.Cos(lean)) - (p.Z * Math.Sin(lean)), (p.Y * Math.Sin(lean)) + (p.Z * Math.Cos(lean))))
+            .ToList();
+        var line = new PartingLine([loop]);
+
+        double Lean(Vector3 axis) => Math.Asin(Math.Clamp(Math.Abs(axis.Normalize().Dot(Vector3.UnitZ)), 0.0, 1.0)) * 180.0 / Math.PI;
+        Lean(PartingAxisFit.FittedNormal(loop)).Should().BeApproximately(15.0, 1e-6);
+
+        var nearest = PartingAxisFit.Choose(line);
+        var squarest = PartingAxisFit.Choose(line, PartingAxisOptions.Default with { TieBreak = PartingAxisTieBreak.SquarestToMould, MaxTiltDeg = 10.0 });
+
+        nearest.TiltDeg.Should().BeLessThan(1e-3, "unasked, a tie goes to the line's own normal");
+        Lean(squarest.Axis).Should().BeLessThan(5.5, "ten degrees of the fifteen can be taken back");
+        squarest.TiltDeg.Should().BeLessThanOrEqualTo(10.0 + 1e-6);
     }
 
     [Fact]
