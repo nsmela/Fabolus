@@ -26,9 +26,12 @@ the line turns down too sharply to be carried.
 Now it parts. Both halves are whole blocks: 15.1 and 15.4 mm at their thinnest ends, 0.82 and 0.84 of the
 wall, against 1.9 and 1.4 mm. The lower half has no outer edge under 60 degrees; the upper has 50 mm of it
 between 57 and 60. The mating face is smooth where it is open and has the relief the line forces: the body
-is a C whose two limbs lie at different heights, and the face climbs between them. It is rough where the
-line is not carried, at the ends of the C where two or three strands of the line run one above the other,
-and at the notch on the inside of the C.
+is a C whose two limbs lie at different heights, and the face climbs between them. It is not clean in
+three places, all at the cavity: the tip of the lower limb, where the line loops over itself and is not
+carried (each half's roughest or worst-edged patch is there); the notch on the inside of the C; and the
+top edge of the upper limb, where the lower half's edge at the cavity is toothed. Of the mating
+face that is steeper than 45 degrees, two fifths is steep where the line does not climb (2204 mm2 of
+5705; round 1 had 2295 of 5180).
 
 ## Before and after
 
