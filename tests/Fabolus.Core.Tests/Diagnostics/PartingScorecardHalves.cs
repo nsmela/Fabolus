@@ -69,6 +69,7 @@ public partial class PartingScorecard
             if (half.WorstEdge is { } worstEdge) Box(raster, camera, worstEdge.At, MarkEdge);
             foreach (var (at, _) in half.Holes) Box(raster, camera, at, MarkHole, reach: 11);
             MarkSharp(raster, camera, half.Sharp);
+            MarkThinEnd(raster, camera, half.ThinEnd);
             _halfTiles.Add(new Tile(name, raster, half.Note));
 
             // And across its thickness, which is the way a knife edge is seen.
@@ -76,6 +77,7 @@ public partial class PartingScorecard
             var edgeCamera = Camera.Fit(half.Mesh, new View(edgeName, edgeLook), HalfTile, HalfTile, upward: edgeUp);
             var edgeOn = RenderHalf(half, edgeCamera, HalfTile, Options, line, thin: false);
             MarkSharp(edgeOn, edgeCamera, half.Sharp);
+            MarkThinEnd(edgeOn, edgeCamera, half.ThinEnd);
             _halfTiles.Add(new Tile(edgeName, edgeOn, half.EdgeNote));
 
             var squareOn = Camera.Fit(half.Mesh, new View("square on", toward), DetailTile, DetailTile);
@@ -239,8 +241,8 @@ public partial class PartingScorecard
                 [("mating face", MatingFace), ("cavity", CavityFace), ("outer wall", OuterFace), ("channel", ChannelFace),
                  ("under 1 mm, made by the cut", ThinByCut), ("under 2 mm, made by the cut", ThinnishByCut),
                  ("under 2 mm in the mould already", ThinOwn), ("traced line", LineColour),
-                 ("knife edge: under 45° thin, under 30° thick", MarkSharpColour),
-                 ("box: thin patch", Fold), ("roughest", MarkRough), ("worst edge", MarkEdge), ("hole", MarkHole)]);
+                 ("knife edge: under 45°, thick under 30°", MarkSharpColour), ("edge under 60°", MarkKeenColour),
+                 ("thinnest along the pull", MarkThinEndColour), ("box: thin patch", Fold), ("roughest", MarkRough), ("worst edge", MarkEdge), ("hole", MarkHole)]);
 
         if (_standTiles.Count > 0)
             ContactSheet.Save(Path.Combine(directory, id + "-standing.png"), _standTiles, 3, StandTile, Options.Background,

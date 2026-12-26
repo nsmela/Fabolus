@@ -15,7 +15,7 @@
 #   --wall <wall>     build every body's mould again at another wall instead of using the mould saved in
 #                     the fixture, which has 2 mm. A share of the longest side of the body, such as
 #                     --wall 5% (wall, base and top each that share, never under 2.5 mm); a share and
-#                     millimetres more, such as --wall 5%+8; or millimetres as <wall>,<base> such as
+#                     millimetres more, such as --wall 1.5%+15; or millimetres as <wall>,<base> such as
 #                     --wall 5,5 (the base is used for the top too).
 #                     The same as setting FABOLUS_SCORECARD_WALL, which is passed through if set.
 #
@@ -23,7 +23,7 @@
 # worktree through a lock folder. A run waits its turn; a lock older than 25 minutes is taken over.
 set -u
 
-name="${1:?usage: record-attempt.sh <name> [--bodies text] [--sweep sweep] [--no-build] [--baseline dir] [--wall 5%|5%+8|wall,base]}"
+name="${1:?usage: record-attempt.sh <name> [--bodies text] [--sweep sweep] [--no-build] [--baseline dir] [--wall 5%|1.5%+15|wall,base]}"
 shift
 bodies=""; sweep=""; build=1; baseline="docs/split-mould/attempts/00-baseline"; wall="${FABOLUS_SCORECARD_WALL:-}"
 while [ $# -gt 0 ]; do

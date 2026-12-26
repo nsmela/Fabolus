@@ -25,9 +25,10 @@ namespace Fabolus.Core.Tests.Diagnostics;
 /// box round the body the mould is built round (the body as smoothed and turned, not the mesh it was
 /// imported as), and never less than 2.5 mm. A wall is thin or thick for the size of the mould it is
 /// on, so this is the form that means the same on a small body as on a large one.</item>
-/// <item><c>"5%+8"</c>: that share and so many millimetres more. One share of the longest side does
-/// not suit a small body and a large one alike: what looks thick enough on each is nearer a fixed
-/// thickness plus a share.</item>
+/// <item><c>"1.5%+15"</c>: that share and so many millimetres more. One share of the longest side does
+/// not suit a small body and a large one alike: the walls picked by eye off the ladder were nearly
+/// the same thickness at every size, 15 to 18 mm, so the wall the moulds are judged at is 15 mm and
+/// 1.5% of the body's longest side.</item>
 /// <item><c>"&lt;wall&gt;,&lt;base&gt;"</c>: millimetres; the base is used for the top as well.</item>
 /// </list>
 ///
@@ -56,7 +57,7 @@ public partial class PartingScorecard
         double WallMm, double? Percent, double PlusMm, bool Raised, double BodyLongestMm, Vector3 Size,
         Dictionary<string, object?> About, string Label);
 
-    /// <summary>Reads a wall: <c>5%</c>, <c>5%+8</c>, <c>5,5</c>, or nothing (or <c>saved</c>) for the mould as saved. Anything else is an error, not a default.</summary>
+    /// <summary>Reads a wall: <c>5%</c>, <c>1.5%+15</c>, <c>5,5</c>, or nothing (or <c>saved</c>) for the mould as saved. Anything else is an error, not a default.</summary>
     private static WallAsk? ParseWall(string? text)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Trim().Equals("saved", StringComparison.OrdinalIgnoreCase)) return null;
@@ -86,7 +87,7 @@ public partial class PartingScorecard
         }
 
         throw new ArgumentException(
-            $"{WallVariable} must be a share of the body's longest side such as \"5%\", a share and millimetres such as \"5%+8\", or \"<wall>,<base>\" in millimetres such as \"5,5\"; it is \"{text}\".");
+            $"{WallVariable} must be a share of the body's longest side such as \"5%\", a share and millimetres such as \"1.5%+15\", or \"<wall>,<base>\" in millimetres such as \"5,5\"; it is \"{text}\".");
     }
 
     private static (Vector3 Min, Vector3 Max) BoundsOf(IMesh mesh)
@@ -115,6 +116,7 @@ public partial class PartingScorecard
         card["mould"] = built.About;
         ContactSheet.Label = built.Label;
         _shell = ShellOf(built.Definition, built.Mould);
+        _wallMm = built.WallMm;
         return (built.Mould, built.Record);
     }
 
