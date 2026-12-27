@@ -3,6 +3,7 @@ using Fabolus.Core.Features.AirChannels;
 using Fabolus.Core.Geometry;
 using Fabolus.Tests.Fixtures;
 using FluentAssertions;
+using GeometryEngine.Core.Geometry.Primitives;
 using Xunit;
 
 namespace Fabolus.Tests.Features;
@@ -111,6 +112,45 @@ public class DetectAirPocketsTests
     }
 
     [Fact]
+    public void CrestThatLeansOver_IsAPocket_VentedStraightUp()
+    {
+        // The face under the lean is far the larger of the two that meet at the crest, so the
+        // surface there faces down - from the highest point of the cavity, where the air ends up.
+        var ridge = LeaningRidge();
+        var crest = _fixture.Engine.Evaluators.FindPeaks(ridge, Direction.Z).Value.Peaks[0];
+        crest.Normal.Z.Should().BeLessThan(0, "the shape is only a test of this while its crest faces down");
+
+        var pockets = _feature.Execute(ridge, Defaults, []).Value;
+
+        pockets.Should().ContainSingle();
+        pockets[0].Point.X.Should().BeApproximately(40, 0.01);
+        pockets[0].Point.Z.Should().BeApproximately(10, 0.01);
+        pockets[0].Depth.Should().Be(double.PositiveInfinity);
+
+        // A channel that left along the surface normal would head down under the lean.
+        pockets[0].Normal.Should().Be(Vector3.UnitZ);
+    }
+
+    [Fact]
+    public void DimpleInTheUnderside_IsNotAPocket()
+    {
+        // The top of the notch is a high point of the surface too, but the mould stands up into
+        // it from the bed: the silicone flows over the top of that, and no air is caught.
+        var engine = _fixture.Engine;
+        var block = engine.Generators.GenerateBox(new Vector3(0, 0, 0), new Vector3(40, 40, 20)).Value;
+        var notch = engine.Generators.GenerateBox(new Vector3(15, 15, -5), new Vector3(25, 25, 8)).Value;
+        var notched = engine.Booleans.Subtract(block, notch).Value;
+
+        engine.Evaluators.FindPeaks(notched, Direction.Z).Value.Peaks
+            .Should().Contain(peak => Math.Abs(peak.Point.Z - 8) < 0.01, "the shape is only a test of this while the notch has a top to find");
+
+        var pockets = _feature.Execute(notched, Defaults, []).Value;
+
+        pockets.Should().ContainSingle();
+        pockets[0].Point.Z.Should().BeApproximately(20, 0.01);
+    }
+
+    [Fact]
     public void Map_AnswersAgainAsTheChannelsChange()
     {
         var map = _feature.Analyze(TwoTowers(bridgeTop: 5)).Value;
@@ -131,6 +171,49 @@ public class DetectAirPocketsTests
 
         var joined = engine.Booleans.Union(tall, bridge).Value;
         return engine.Booleans.Union(joined, shorter).Value;
+    }
+
+    // A thin blade 30 long, lying along Y and leaning over in +X: its crest at x = 40, z = 10
+    // overhangs its foot, which reaches only to x = 10.
+    private IMesh LeaningRidge()
+    {
+        Vector2[] outline = [new(0, 0), new(10, 0), new(40, 10), new(38, 9.6)];
+        const double length = 30;
+
+        var vertices = ImmutableArray.CreateBuilder<Vector3>();
+        foreach (var y in new[] { 0.0, length })
+        {
+            foreach (var point in outline)
+            {
+                vertices.Add(new Vector3(point.X, y, point.Y));
+            }
+        }
+
+        var n = outline.Length;
+        var triangles = ImmutableArray.CreateBuilder<int>();
+        for (var i = 0; i < n; i++)
+        {
+            var next = (i + 1) % n;
+
+            // The side between this corner and the next, wound to face out.
+            triangles.AddRange(i, n + next, next);
+            triangles.AddRange(i, n + i, n + next);
+        }
+
+        for (var i = 1; i < n - 1; i++)
+        {
+            triangles.AddRange(0, i, i + 1);            // the end at y = 0, facing -Y
+            triangles.AddRange(n, n + i + 1, n + i);    // the end at y = length, facing +Y
+        }
+
+        var engine = _fixture.Engine;
+        var mesh = engine.CreateMesh(vertices.ToImmutable(), triangles.ToImmutable(), MeshMetadata.Named("leaning ridge")).Value;
+
+        // A hand-wound mesh is only a fair test if it is a proper solid, the right way out.
+        engine.Evaluators.ValidateTopology(mesh).Value.IsWatertight.Should().BeTrue();
+        engine.Evaluators.GetStatistics(mesh).Value.Volume.Should().BeGreaterThan(0);
+
+        return mesh;
     }
 
     private static void AssertNear(Vector3 actual, Vector3 expected, double tolerance = 0.5) =>

@@ -55,6 +55,35 @@ public class AirChannelsTests
         stats.BoundsMax.Z.Should().BeGreaterThan(19.0);
     }
 
+    [Theory]
+    [InlineData(AirChannelRenderMode.Point)]
+    [InlineData(AirChannelRenderMode.Cone)]
+    [InlineData(AirChannelRenderMode.Full)]
+    public void AngledAirChannel_PointingStraightUp_GeneratesAStraightTube(AirChannelRenderMode mode)
+    {
+        // What auto-placement asks for on a flat top, and at a crest that leans over: there is
+        // no turn to make, and the channel must not be lost for want of one.
+        var channel = new AngledAirChannel(
+            StartPoint: new Vector3(0, 0, 10),
+            Normal: Vector3.UnitZ,
+            TipLength: 5.0f,
+            TotalLength: 20.0f,
+            TipDiameter: 2.0f,
+            Radius: 2.5f);
+
+        var result = channel.Generate(_fixture.Engine, mode);
+
+        result.IsSuccess.Should().BeTrue();
+
+        var stats = _fixture.Engine.Evaluators.GetStatistics(result.Value).Value;
+        stats.BoundsMin.Z.Should().BeApproximately(9.0, 0.1); // 10 - 1.0 into the surface
+        stats.BoundsMax.X.Should().BeLessThanOrEqualTo(2.6);
+        stats.BoundsMin.X.Should().BeGreaterThanOrEqualTo(-2.6);
+
+        if (mode == AirChannelRenderMode.Full)
+            stats.BoundsMax.Z.Should().BeGreaterThan(29.0); // 10 + 20
+    }
+
     [Fact]
     public void PaintedAirChannel_Generate_FullMode_ExtrudesSolid()
     {

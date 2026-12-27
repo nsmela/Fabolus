@@ -12,6 +12,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   then the least overhang, the fewest air pockets and the smallest mould. Choosing a row
   previews it, and **Apply** commits it as an ordinary rotation.
 
+### Fixed
+
+- **Auto-place channels** no longer misses the air pocket under a thin crest that leans over.
+  The surface there faces down, which was taken to mean nothing could collect under it. The
+  channel for such a pocket leaves straight up.
+
 ## [1.1.0] - 2026-11-05
 
 Adds error reports for unexpected failures, a rotation opacity slider and a startup check. Fixes

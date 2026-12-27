@@ -52,7 +52,7 @@ When the mould is poured, silicone rises through the cavity and pushes air up ah
 - **Auto-place channels** (in the channels panel) adds an **Angled** channel at every pocket that isn't already vented. Channels already placed are kept, and the new ones can be selected, edited or deleted like any other.
 - With **Generate air channels automatically** turned on in Preferences (the default), this also runs each time the mould tab opens and no channels have been placed yet.
 
-Auto-placed channels use the **default channel diameter** from Preferences, not the values currently in the panel. On a flat top, the channel goes in the middle rather than at an edge.
+Auto-placed channels use the **default channel diameter** from Preferences, not the values currently in the panel. On a flat top, the channel goes in the middle rather than at an edge. At the top of a thin edge that leans over, it goes straight up rather than out under the lean.
 
 Two preferences control which pockets get a channel:
 

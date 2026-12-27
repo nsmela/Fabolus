@@ -22,8 +22,14 @@ public sealed record AirPocketSettings(double MinimumDepth, double MinimumSpacin
 
 /// <summary>
 /// Where a channel should be placed to vent one pocket: a point on the surface at the top of the
-/// pocket, the surface normal there, and how much air the pocket would otherwise hold back.
+/// pocket, the way the channel should leave it, and how much air the pocket would otherwise hold
+/// back.
 /// </summary>
+/// <param name="Normal">
+/// The surface normal at the point - or straight up where that points down, as it does at the
+/// top of a thin edge that leans over. A channel that set off down under the lean would dip
+/// below the pocket it is there to vent.
+/// </param>
 /// <param name="Depth">How far below the peak the pocket spills; infinite for the highest pocket, which never spills.</param>
 public readonly record struct AirPocket(Vector3 Point, Vector3 Normal, double Depth);
 
@@ -36,6 +42,11 @@ public readonly record struct AirPocket(Vector3 Point, Vector3 Normal, double De
 /// <para>A pocket's depth is its peak's topographic prominence, which the engine finds
 /// (<see cref="IGeometryEvaluators.FindPeaks"/>): how far the surface drops below the peak before
 /// it joins somewhere higher, which is how far the trapped air reaches down before it can spill.</para>
+///
+/// <para>Only a peak with the bolus beneath it is the top of a pocket. One with the bolus above
+/// it is the top of a dimple in the underside, where the mould stands up into the bolus: the
+/// silicone flows over it, and air has nowhere to collect. Which it is comes from the way the
+/// surface bends there (<see cref="SurfaceBends"/>), not from which way it faces.</para>
 ///
 /// <para>A pocket already vented by an existing channel is skipped. A channel only vents the part
 /// of a pocket above where it enters - once the silicone rises past its tip, whatever air is left
@@ -75,7 +86,7 @@ public sealed class DetectAirPockets(IGeometryEngine Engine)
         if (peaks.IsFailure)
             return peaks.Error;
 
-        return Result<AirPocketMap>.Success(new AirPocketMap(peaks.Value));
+        return Result<AirPocketMap>.Success(new AirPocketMap(peaks.Value, SurfaceBends.Measure(mesh)));
     }
 }
 
@@ -92,22 +103,22 @@ public sealed class AirPocketMap
     private const double SummitTolerance = 0.05;
 
     /// <summary>A map with no pockets in it, as of an empty mesh.</summary>
-    public static readonly AirPocketMap Empty = new(null);
+    public static readonly AirPocketMap Empty = new(null, null);
 
     private readonly ISurfacePeaks? _peaks;
 
-    // Every peak facing up, highest first. A local peak facing down is the top of something
-    // poking up into the cavity from below - the silicone flows over it, and air has nowhere to
-    // collect.
-    private readonly IReadOnlyList<SurfacePeak> _upward;
+    // Every peak with the bolus beneath it, highest first: the domes of the cavity.
+    private readonly IReadOnlyList<SurfacePeak> _domes;
 
     // Where the channel for each peak goes; depends only on the mesh, so worked out once.
     private readonly Dictionary<int, (Vector3 Point, Vector3 Normal)> _summits = [];
 
-    internal AirPocketMap(ISurfacePeaks? peaks)
+    internal AirPocketMap(ISurfacePeaks? peaks, SurfaceBends? bends)
     {
         _peaks = peaks;
-        _upward = peaks?.Peaks.Where(peak => peak.Normal.Z > 0).ToList() ?? [];
+        _domes = peaks is null || bends is null
+            ? []
+            : [.. peaks.Peaks.Where(peak => bends.SolidBelow(peak.Point, peak.Normal, Vector3.UnitZ, isHighPoint: true))];
     }
 
     /// <summary>
@@ -132,7 +143,7 @@ public sealed class AirPocketMap
         ImmutableArray<Vector3> vents = [.. existingVents];
         var placed = new List<AirPocket>();
 
-        foreach (var peak in _upward)
+        foreach (var peak in _domes)
         {
             if (peak.Prominence < settings.MinimumDepth)
                 continue;
@@ -165,7 +176,13 @@ public sealed class AirPocketMap
         if (_summits.TryGetValue(peak.Id, out var cached))
             return cached;
 
-        var summit = _peaks!.Summit(peak, SummitTolerance);
+        (Vector3 Point, Vector3 Normal) summit = _peaks!.Summit(peak, SummitTolerance);
+
+        // The channel sets off along this before it turns up. Under the lean of a thin edge the
+        // surface faces down, and air does not go down to get out.
+        if (!(summit.Normal.Z > 0))
+            summit = (summit.Point, Vector3.UnitZ);
+
         _summits[peak.Id] = summit;
         return summit;
     }
