@@ -13,6 +13,8 @@
 
     <UserControl.Resources>
 
+        <BooleanToVisibilityConverter x:Key="ShowWhenTrue" />
+
         <!-- Small colored chip carrying the axis letter -->
         <Style x:Key="AxisChip" TargetType="Border">
             <Setter Property="Width" Value="20" />
@@ -68,223 +70,425 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Suggested orientations: a small table, one row per way up -->
+        <Style x:Key="SuggestionHeader" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Font.Mono}" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Muted}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- The selected row is filled with the soft accent, which is pale in both themes, so its
+             text takes the dark accent the mesh list uses on the same fill. Left at the theme's
+             text colour it is white on near-white in the dark theme. -->
+        <Style x:Key="SuggestionFigure" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Font.Mono}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Pressed}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SuggestionName" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Pressed}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SuggestionDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+        </Style>
+
+        <!-- The columns are written out in the header and again here: a ListBox row cannot share
+             its grid with anything outside it, so the two are kept identical by hand. -->
+        <DataTemplate x:Key="SuggestionRow" DataType="{x:Type local:OrientationChoice}">
+            <Grid ToolTip="{Binding Summary}" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="34" />
+                    <ColumnDefinition Width="0.8*" />
+                    <ColumnDefinition Width="1.15*" />
+                    <ColumnDefinition Width="1.15*" />
+                    <ColumnDefinition Width="0.8*" />
+                    <ColumnDefinition Width="1.2*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{Binding Name}" Style="{StaticResource SuggestionName}" />
+                <TextBlock Grid.Column="1" Text="{Binding Islands}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource SuggestionFigure}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasIslands}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                                    <Setter Property="FontWeight" Value="Bold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Grid.Column="2" Text="{Binding CriticalOverhang}" Style="{StaticResource SuggestionFigure}" />
+                <TextBlock Grid.Column="3" Text="{Binding WarningOverhang}" Style="{StaticResource SuggestionFigure}" />
+                <TextBlock Grid.Column="4" Text="{Binding AirPockets}" Style="{StaticResource SuggestionFigure}" />
+                <TextBlock Grid.Column="5" Text="{Binding Block}" Style="{StaticResource SuggestionFigure}" />
+            </Grid>
+        </DataTemplate>
+
+        <Style x:Key="SuggestionItem" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" CornerRadius="6" Padding="7,5"
+                                Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Brush.Card}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Brush.Accent.Soft}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <!-- Tool rail shell -->
     <Border Style="{StaticResource ToolRail}">
-        <Grid Margin="16,18">
+        <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <!-- section label -->
-                <RowDefinition Height="Auto" />
-                <!-- X -->
-                <RowDefinition Height="Auto" />
-                <!-- Y -->
-                <RowDefinition Height="Auto" />
-                <!-- Z -->
                 <RowDefinition Height="*" />
-                <!-- spacer -->
+                <!-- the sliders, which scroll when the suggestions leave them too little room -->
                 <RowDefinition Height="Auto" />
-                <!-- reset -->
+                <!-- suggested orientations, and the buttons -->
             </Grid.RowDefinitions>
 
-            <!-- Section label -->
-            <TextBlock Grid.Row="0" Text="ROTATION"
-                       Style="{StaticResource Text.SectionLabel}"
-                       Margin="0,0,0,16" />
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="0">
+                <Grid Margin="16,18,16,6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <!-- section label -->
+                        <RowDefinition Height="Auto" />
+                        <!-- X -->
+                        <RowDefinition Height="Auto" />
+                        <!-- Y -->
+                        <RowDefinition Height="Auto" />
+                        <!-- Z -->
+                        <RowDefinition Height="Auto" />
+                        <!-- overhang thresholds and mesh opacity -->
+                    </Grid.RowDefinitions>
 
-            <!-- X axis -->
-            <StackPanel Grid.Row="1" Margin="0,0,0,18">
-                <Grid Margin="0,0,0,7">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                        <Border Style="{StaticResource AxisChip}" Background="{DynamicResource Brush.Axis.X}">
-                            <TextBlock Text="X" Style="{StaticResource AxisChipText}" />
-                        </Border>
-                        <TextBlock Text="Rotate X" VerticalAlignment="Center" Margin="9,0,0,0"
-                                   FontFamily="{StaticResource Font.Sans}" FontSize="13" FontWeight="Medium"
-                                   Foreground="{DynamicResource Brush.Text.Primary}" />
+                    <!-- Section label -->
+                    <TextBlock Grid.Row="0" Text="ROTATION"
+                               Style="{StaticResource Text.SectionLabel}"
+                               Margin="0,0,0,16" />
+
+                    <!-- X axis -->
+                    <StackPanel Grid.Row="1" Margin="0,0,0,18">
+                        <Grid Margin="0,0,0,7">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <Border Style="{StaticResource AxisChip}" Background="{DynamicResource Brush.Axis.X}">
+                                    <TextBlock Text="X" Style="{StaticResource AxisChipText}" />
+                                </Border>
+                                <TextBlock Text="Rotate X" VerticalAlignment="Center" Margin="9,0,0,0"
+                                           FontFamily="{StaticResource Font.Sans}" FontSize="13" FontWeight="Medium"
+                                           Foreground="{DynamicResource Brush.Text.Primary}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding XAxisAngle, StringFormat={}{0:0}°}"
+                                       Style="{StaticResource Text.Value}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <Slider Minimum="-180" Maximum="180"
+                                Style="{StaticResource Slider.Axis.X}"
+                                IsEnabled="{Binding IsRotationEnabled}"
+                                Value="{Binding XAxisAngle, Mode=TwoWay}"
+                                SmallChange="1" LargeChange="15"
+                                local:SliderExtension.DragCompletedCommand="{Binding SaveAxisRotationCommand}"
+                                VerticalAlignment="Center">
+                            <i:Interaction.Triggers>
+                                <i:EventTrigger EventName="MouseEnter">
+                                    <i:InvokeCommandAction Command="{Binding ShowAxisXRotationCommand}" />
+                                </i:EventTrigger>
+                                <i:EventTrigger EventName="MouseLeave">
+                                    <i:InvokeCommandAction Command="{Binding HideAxisRotationCommand}" />
+                                </i:EventTrigger>
+                            </i:Interaction.Triggers>
+                        </Slider>
                     </StackPanel>
-                    <TextBlock Text="{Binding XAxisAngle, StringFormat={}{0:0}°}"
-                               Style="{StaticResource Text.Value}"
-                               HorizontalAlignment="Right" VerticalAlignment="Center" />
-                </Grid>
-                <Slider Minimum="-180" Maximum="180"
-                        Style="{StaticResource Slider.Axis.X}"
-                        IsEnabled="{Binding IsRotationEnabled}"
-                        Value="{Binding XAxisAngle, Mode=TwoWay}"
-                        SmallChange="1" LargeChange="15"
-                        local:SliderExtension.DragCompletedCommand="{Binding SaveAxisRotationCommand}"
-                        VerticalAlignment="Center">
-                    <i:Interaction.Triggers>
-                        <i:EventTrigger EventName="MouseEnter">
-                            <i:InvokeCommandAction Command="{Binding ShowAxisXRotationCommand}" />
-                        </i:EventTrigger>
-                        <i:EventTrigger EventName="MouseLeave">
-                            <i:InvokeCommandAction Command="{Binding HideAxisRotationCommand}" />
-                        </i:EventTrigger>
-                    </i:Interaction.Triggers>
-                </Slider>
-            </StackPanel>
 
-            <!-- Y axis -->
-            <StackPanel Grid.Row="2" Margin="0,0,0,18">
-                <Grid Margin="0,0,0,7">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                        <Border Style="{StaticResource AxisChip}" Background="{DynamicResource Brush.Axis.Y}">
-                            <TextBlock Text="Y" Style="{StaticResource AxisChipText}" />
-                        </Border>
-                        <TextBlock Text="Rotate Y" VerticalAlignment="Center" Margin="9,0,0,0"
-                                   FontFamily="{StaticResource Font.Sans}" FontSize="13" FontWeight="Medium"
-                                   Foreground="{DynamicResource Brush.Text.Primary}" />
+                    <!-- Y axis -->
+                    <StackPanel Grid.Row="2" Margin="0,0,0,18">
+                        <Grid Margin="0,0,0,7">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <Border Style="{StaticResource AxisChip}" Background="{DynamicResource Brush.Axis.Y}">
+                                    <TextBlock Text="Y" Style="{StaticResource AxisChipText}" />
+                                </Border>
+                                <TextBlock Text="Rotate Y" VerticalAlignment="Center" Margin="9,0,0,0"
+                                           FontFamily="{StaticResource Font.Sans}" FontSize="13" FontWeight="Medium"
+                                           Foreground="{DynamicResource Brush.Text.Primary}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding YAxisAngle, StringFormat={}{0:0}°}"
+                                       Style="{StaticResource Text.Value}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <Slider Minimum="-180" Maximum="180"
+                                Style="{StaticResource Slider.Axis.Y}"
+                                IsEnabled="{Binding IsRotationEnabled}"
+                                Value="{Binding YAxisAngle, Mode=TwoWay}"
+                                SmallChange="1" LargeChange="15"
+                                local:SliderExtension.DragCompletedCommand="{Binding SaveAxisRotationCommand}"
+                                VerticalAlignment="Center" >
+                            <i:Interaction.Triggers>
+                                <i:EventTrigger EventName="MouseEnter">
+                                    <i:InvokeCommandAction Command="{Binding ShowAxisYRotationCommand}" />
+                                </i:EventTrigger>
+                                <i:EventTrigger EventName="MouseLeave">
+                                    <i:InvokeCommandAction Command="{Binding HideAxisRotationCommand}" />
+                                </i:EventTrigger>
+                            </i:Interaction.Triggers>
+                        </Slider>
                     </StackPanel>
-                    <TextBlock Text="{Binding YAxisAngle, StringFormat={}{0:0}°}"
-                               Style="{StaticResource Text.Value}"
-                               HorizontalAlignment="Right" VerticalAlignment="Center" />
-                </Grid>
-                <Slider Minimum="-180" Maximum="180"
-                        Style="{StaticResource Slider.Axis.Y}"
-                        IsEnabled="{Binding IsRotationEnabled}"
-                        Value="{Binding YAxisAngle, Mode=TwoWay}"
-                        SmallChange="1" LargeChange="15"
-                        local:SliderExtension.DragCompletedCommand="{Binding SaveAxisRotationCommand}"
-                        VerticalAlignment="Center" >
-                    <i:Interaction.Triggers>
-                        <i:EventTrigger EventName="MouseEnter">
-                            <i:InvokeCommandAction Command="{Binding ShowAxisYRotationCommand}" />
-                        </i:EventTrigger>
-                        <i:EventTrigger EventName="MouseLeave">
-                            <i:InvokeCommandAction Command="{Binding HideAxisRotationCommand}" />
-                        </i:EventTrigger>
-                    </i:Interaction.Triggers>
-                </Slider>
-            </StackPanel>
 
-            <!-- Z axis -->
-            <StackPanel Grid.Row="3" Margin="0,0,0,18">
-                <Grid Margin="0,0,0,7">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                        <Border Style="{StaticResource AxisChip}" Background="{DynamicResource Brush.Axis.Z}">
-                            <TextBlock Text="Z" Style="{StaticResource AxisChipText}" />
-                        </Border>
-                        <TextBlock Text="Rotate Z" VerticalAlignment="Center" Margin="9,0,0,0"
-                                   FontFamily="{StaticResource Font.Sans}" FontSize="13" FontWeight="Medium"
-                                   Foreground="{DynamicResource Brush.Text.Primary}" />
+                    <!-- Z axis -->
+                    <StackPanel Grid.Row="3" Margin="0,0,0,18">
+                        <Grid Margin="0,0,0,7">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <Border Style="{StaticResource AxisChip}" Background="{DynamicResource Brush.Axis.Z}">
+                                    <TextBlock Text="Z" Style="{StaticResource AxisChipText}" />
+                                </Border>
+                                <TextBlock Text="Rotate Z" VerticalAlignment="Center" Margin="9,0,0,0"
+                                           FontFamily="{StaticResource Font.Sans}" FontSize="13" FontWeight="Medium"
+                                           Foreground="{DynamicResource Brush.Text.Primary}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding ZAxisAngle, StringFormat={}{0:0}°}"
+                                       Style="{StaticResource Text.Value}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <Slider Minimum="-180" Maximum="180"
+                                Style="{StaticResource Slider.Axis.Z}"
+                                IsEnabled="{Binding IsRotationEnabled}"
+                                Value="{Binding ZAxisAngle, Mode=TwoWay}"
+                                SmallChange="1" LargeChange="15"
+                                local:SliderExtension.DragCompletedCommand="{Binding SaveAxisRotationCommand}"
+                                VerticalAlignment="Center" >
+                            <i:Interaction.Triggers>
+                                <i:EventTrigger EventName="MouseEnter">
+                                    <i:InvokeCommandAction Command="{Binding ShowAxisZRotationCommand}" />
+                                </i:EventTrigger>
+                                <i:EventTrigger EventName="MouseLeave">
+                                    <i:InvokeCommandAction Command="{Binding HideAxisRotationCommand}" />
+                                </i:EventTrigger>
+                                <i:EventTrigger EventName="Thumb.DragCompleted">
+                                    <i:InvokeCommandAction Command="{Binding SaveAxisRotationCommand}" />
+                                </i:EventTrigger>
+                            </i:Interaction.Triggers>
+                        </Slider>
                     </StackPanel>
-                    <TextBlock Text="{Binding ZAxisAngle, StringFormat={}{0:0}°}"
-                               Style="{StaticResource Text.Value}"
-                               HorizontalAlignment="Right" VerticalAlignment="Center" />
-                </Grid>
-                <Slider Minimum="-180" Maximum="180"
-                        Style="{StaticResource Slider.Axis.Z}"
-                        IsEnabled="{Binding IsRotationEnabled}"
-                        Value="{Binding ZAxisAngle, Mode=TwoWay}"
-                        SmallChange="1" LargeChange="15"
-                        local:SliderExtension.DragCompletedCommand="{Binding SaveAxisRotationCommand}"
-                        VerticalAlignment="Center" >
-                    <i:Interaction.Triggers>
-                        <i:EventTrigger EventName="MouseEnter">
-                            <i:InvokeCommandAction Command="{Binding ShowAxisZRotationCommand}" />
-                        </i:EventTrigger>
-                        <i:EventTrigger EventName="MouseLeave">
-                            <i:InvokeCommandAction Command="{Binding HideAxisRotationCommand}" />
-                        </i:EventTrigger>
-                        <i:EventTrigger EventName="Thumb.DragCompleted">
-                            <i:InvokeCommandAction Command="{Binding SaveAxisRotationCommand}" />
-                        </i:EventTrigger>
-                    </i:Interaction.Triggers>
-                </Slider>
-            </StackPanel>
 
-            <StackPanel Grid.Row="4">
-                <Grid Margin="0,0,0,7">
-                    <TextBlock Text="Overhang thresholds" Style="{DynamicResource FieldLabel}" HorizontalAlignment="Left" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <TextBlock Text="{Binding WarningAngle, StringFormat={}{0:0}°}"
-                       Style="{StaticResource Text.Value}" Foreground="{DynamicResource Brush.Warning}" />
-                        <TextBlock Text="–" Style="{StaticResource Text.Value}" Margin="5,0" />
-                        <TextBlock Text="{Binding CriticalAngle, StringFormat={}{0:0}°}"
-                       Style="{StaticResource Text.Value}" Foreground="{DynamicResource Brush.Danger}" />
+                    <StackPanel Grid.Row="4">
+                        <Grid Margin="0,0,0,7">
+                            <TextBlock Text="Overhang thresholds" Style="{DynamicResource FieldLabel}" HorizontalAlignment="Left" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding WarningAngle, StringFormat={}{0:0}°}"
+                               Style="{StaticResource Text.Value}" Foreground="{DynamicResource Brush.Warning}" />
+                                <TextBlock Text="–" Style="{StaticResource Text.Value}" Margin="5,0" />
+                                <TextBlock Text="{Binding CriticalAngle, StringFormat={}{0:0}°}"
+                               Style="{StaticResource Text.Value}" Foreground="{DynamicResource Brush.Danger}" />
+                            </StackPanel>
+                        </Grid>
+                        <mah:RangeSlider Minimum="{Binding OverhangAngleMinimum}" Maximum="{Binding OverhangAngleMaximum}" MinHeight="18"
+                         LowerValue="{Binding WarningAngle, Mode=TwoWay}"
+                         UpperValue="{Binding CriticalAngle, Mode=TwoWay}"
+                         MinRange="{Binding OverhangMinimumGap}" MinRangeWidth="5"
+                         Background="Transparent"
+                         HorizontalContentAlignment="Stretch"
+                         VerticalContentAlignment="Stretch">
+                            <mah:RangeSlider.Template>
+                                <ControlTemplate TargetType="{x:Type mah:RangeSlider}">
+                                    <Grid x:Name="PART_Container" Background="{TemplateBinding Background}" VerticalAlignment="Center">
+                                        <StackPanel x:Name="PART_RangeSliderContainer" Orientation="Horizontal" Background="Transparent">
+                                            <!-- unfilled track before the lower thumb -->
+                                            <RepeatButton x:Name="PART_LeftEdge">
+                                                <RepeatButton.Template>
+                                                    <ControlTemplate TargetType="RepeatButton">
+                                                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                                Background="{DynamicResource Brush.Slider.Track}" />
+                                                    </ControlTemplate>
+                                                </RepeatButton.Template>
+                                            </RepeatButton>
+
+                                            <!-- lower (warning) knob -->
+                                            <mah:MetroThumb x:Name="PART_LeftThumb" Style="{StaticResource RangeKnob}" />
+
+                                            <!-- selected range: filled bar, drag to move the whole range -->
+                                            <mah:MetroThumb x:Name="PART_MiddleThumb" MinWidth="{TemplateBinding MinRangeWidth}" Cursor="Hand">
+                                                <mah:MetroThumb.Template>
+                                                    <ControlTemplate TargetType="{x:Type mah:MetroThumb}">
+                                                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                                Background="{DynamicResource Brush.Accent}" />
+                                                    </ControlTemplate>
+                                                </mah:MetroThumb.Template>
+                                            </mah:MetroThumb>
+
+                                            <!-- upper (critical) knob -->
+                                            <mah:MetroThumb x:Name="PART_RightThumb" Style="{StaticResource RangeKnob}" />
+
+                                            <!-- unfilled track after the upper thumb -->
+                                            <RepeatButton x:Name="PART_RightEdge">
+                                                <RepeatButton.Template>
+                                                    <ControlTemplate TargetType="RepeatButton">
+                                                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                                Background="{DynamicResource Brush.Slider.Track}" />
+                                                    </ControlTemplate>
+                                                </RepeatButton.Template>
+                                            </RepeatButton>
+                                        </StackPanel>
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.45" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </mah:RangeSlider.Template>
+                        </mah:RangeSlider>
+
+                        <!-- Mesh opacity -->
+                        <Grid Margin="0,18,0,7">
+                            <TextBlock Text="Mesh opacity" Style="{DynamicResource FieldLabel}" HorizontalAlignment="Left" />
+                            <TextBlock Text="{Binding MeshOpacity, StringFormat={}{0:0}%}"
+                                       Style="{StaticResource Text.Value}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <Slider Minimum="{Binding MeshOpacityMinimum}" Maximum="{Binding MeshOpacityMaximum}"
+                                Value="{Binding MeshOpacity, Mode=TwoWay}"
+                                IsSnapToTickEnabled="True" TickFrequency="5"
+                                SmallChange="5" LargeChange="10"
+                                VerticalAlignment="Center" />
                     </StackPanel>
+
                 </Grid>
-                <mah:RangeSlider Minimum="{Binding OverhangAngleMinimum}" Maximum="{Binding OverhangAngleMaximum}" MinHeight="18"
-                 LowerValue="{Binding WarningAngle, Mode=TwoWay}"
-                 UpperValue="{Binding CriticalAngle, Mode=TwoWay}"
-                 MinRange="{Binding OverhangMinimumGap}" MinRangeWidth="5"
-                 Background="Transparent"
-                 HorizontalContentAlignment="Stretch"
-                 VerticalContentAlignment="Stretch">
-                    <mah:RangeSlider.Template>
-                        <ControlTemplate TargetType="{x:Type mah:RangeSlider}">
-                            <Grid x:Name="PART_Container" Background="{TemplateBinding Background}" VerticalAlignment="Center">
-                                <StackPanel x:Name="PART_RangeSliderContainer" Orientation="Horizontal" Background="Transparent">
-                                    <!-- unfilled track before the lower thumb -->
-                                    <RepeatButton x:Name="PART_LeftEdge">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                        Background="{DynamicResource Brush.Slider.Track}" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
+            </ScrollViewer>
 
-                                    <!-- lower (warning) knob -->
-                                    <mah:MetroThumb x:Name="PART_LeftThumb" Style="{StaticResource RangeKnob}" />
+            <!-- Pinned under the sliders rather than scrolled with them, so that the table and
+                 Apply are in view the moment there is something to apply, and so that the table
+                 coming and going never moves a slider out from under the pointer. -->
+            <StackPanel Grid.Row="1" Margin="16,10,16,18">
 
-                                    <!-- selected range: filled bar, drag to move the whole range -->
-                                    <mah:MetroThumb x:Name="PART_MiddleThumb" MinWidth="{TemplateBinding MinRangeWidth}" Cursor="Hand">
-                                        <mah:MetroThumb.Template>
-                                            <ControlTemplate TargetType="{x:Type mah:MetroThumb}">
-                                                <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                        Background="{DynamicResource Brush.Accent}" />
-                                            </ControlTemplate>
-                                        </mah:MetroThumb.Template>
-                                    </mah:MetroThumb>
+                <!-- Suggested orientations: the bolus as it stands, then the suggestions -->
+                <StackPanel IsEnabled="{Binding IsRotationEnabled}"
+                            Visibility="{Binding HasSuggestions, Converter={StaticResource ShowWhenTrue}}">
+                    <Border BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,1,0,0" Margin="0,0,0,10" />
 
-                                    <!-- upper (critical) knob -->
-                                    <mah:MetroThumb x:Name="PART_RightThumb" Style="{StaticResource RangeKnob}" />
+                    <!-- Column headings, inset to line up with the figures inside the rows -->
+                    <Grid Margin="8,0,8,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="34" />
+                            <ColumnDefinition Width="0.8*" />
+                            <ColumnDefinition Width="1.15*" />
+                            <ColumnDefinition Width="1.15*" />
+                            <ColumnDefinition Width="0.8*" />
+                            <ColumnDefinition Width="1.2*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="1" Text="ISL" Style="{StaticResource SuggestionHeader}"
+                                   ToolTip="Islands: places the mould would start printing in mid-air. These cannot be supported inside the cavity." />
+                        <Ellipse Grid.Column="2" Style="{StaticResource SuggestionDot}" Fill="{DynamicResource Brush.Danger}"
+                                 ToolTip="Critical overhang, in cm²: surface at or past the critical angle, red on the mesh." />
+                        <Ellipse Grid.Column="3" Style="{StaticResource SuggestionDot}" Fill="{DynamicResource Brush.Warning}"
+                                 ToolTip="Warning overhang, in cm²: surface between the warning and critical angles, yellow to orange on the mesh." />
+                        <TextBlock Grid.Column="4" Text="AIR" Style="{StaticResource SuggestionHeader}"
+                                   ToolTip="Air pockets: high points of the cavity that would hold air, each wanting a channel." />
+                        <TextBlock Grid.Column="5" Text="CM³" Style="{StaticResource SuggestionHeader}"
+                                   ToolTip="The block the bolus stands in: its outline on the bed times its height. The mould is that plus its walls." />
+                    </Grid>
 
-                                    <!-- unfilled track after the upper thumb -->
-                                    <RepeatButton x:Name="PART_RightEdge">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                        Background="{DynamicResource Brush.Slider.Track}" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </StackPanel>
-                            </Grid>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.45" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </mah:RangeSlider.Template>
-                </mah:RangeSlider>
+                    <!-- Four rows at most, so the list is laid out whole with no scroll viewer of its own. -->
+                    <ListBox ItemsSource="{Binding Suggestions}"
+                             SelectedItem="{Binding SelectedSuggestion, Mode=TwoWay}"
+                             ItemTemplate="{StaticResource SuggestionRow}"
+                             ItemContainerStyle="{StaticResource SuggestionItem}"
+                             Background="Transparent" BorderThickness="0" Padding="0">
+                        <ListBox.Template>
+                            <ControlTemplate TargetType="ListBox">
+                                <ItemsPresenter />
+                            </ControlTemplate>
+                        </ListBox.Template>
+                    </ListBox>
 
-                <!-- Mesh opacity -->
-                <Grid Margin="0,18,0,7">
-                    <TextBlock Text="Mesh opacity" Style="{DynamicResource FieldLabel}" HorizontalAlignment="Left" />
-                    <TextBlock Text="{Binding MeshOpacity, StringFormat={}{0:0}%}"
-                               Style="{StaticResource Text.Value}"
-                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding SuggestionNote}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               FontFamily="{StaticResource Font.Sans}" FontSize="12">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SuggestionNoteIsWarning}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding SuggestionNote}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <Button Command="{Binding ApplySuggestionCommand}"
+                            Content="Apply"
+                            Style="{StaticResource Button.Primary}"
+                            Height="36"
+                            HorizontalAlignment="Stretch" Margin="0,10,0,10"
+                            ToolTip="Turns the bolus the way the selected row stands." />
+                </StackPanel>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Command="{Binding SuggestOrientationsCommand}"
+                            IsEnabled="{Binding IsRotationEnabled}"
+                            Content="Suggest orientation"
+                            Style="{StaticResource Button.Secondary}"
+                            HorizontalAlignment="Stretch"
+                            ToolTip="Looks for the ways up with no islands, then the least overhang, the fewest air pockets and the smallest mould." />
+
+                    <!-- Reset -->
+                    <Button Grid.Column="2"
+                            Command="{Binding ClearRotationsCommand}"
+                            Content="Reset"
+                            Style="{StaticResource Button.Secondary}"
+                            HorizontalAlignment="Stretch"
+                            ToolTip="Undoes every rotation." />
                 </Grid>
-                <Slider Minimum="{Binding MeshOpacityMinimum}" Maximum="{Binding MeshOpacityMaximum}"
-                        Value="{Binding MeshOpacity, Mode=TwoWay}"
-                        IsSnapToTickEnabled="True" TickFrequency="5"
-                        SmallChange="5" LargeChange="10"
-                        VerticalAlignment="Center" />
             </StackPanel>
-            
-            <!-- Spacer pushes Reset to the bottom of the rail -->
-
-            <!-- Reset -->
-            <Button Grid.Row="5"
-                    Command="{Binding ClearRotationsCommand}"
-                    Content="Reset"
-                    Style="{StaticResource Button.Secondary}"
-                    HorizontalAlignment="Stretch" />
 
         </Grid>
     </Border>

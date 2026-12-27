@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The rotation view can suggest an orientation. **Suggest orientation** measures a few hundred
+  ways up and lists the best three beside the bolus as it stands, ranked by no islands first,
+  then the least overhang, the fewest air pockets and the smallest mould. Choosing a row
+  previews it, and **Apply** commits it as an ordinary rotation.
+
 ## [1.1.0] - 2026-11-05
 
 Adds error reports for unexpected failures, a rotation opacity slider and a startup check. Fixes
